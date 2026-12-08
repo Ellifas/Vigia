@@ -1,10 +1,13 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import type { MeuPokemon } from '@shared/types'
 import { gravarJson, pastaDados } from './store'
+
+export type { MeuPokemon }
 
 // Observatório do mercado: guarda, passivamente, tudo o que as suas contas VEEM no mercado do jogo (vitrine, espécies,
 // favoritos, leilão, histórico de vendas) e os seus próprios pokémons (do "welcome"). Nada é pedido ao servidor:
-// só cresce quando você (ou a conta) abre essas telas. É a base de dados do Agente de compras.
+// só cresce quando você (ou a conta) abre essas telas. É a base de dados do Agente de compras e da Calculadora.
 
 export interface Anuncio {
   chave: string // origem:id
@@ -35,21 +38,6 @@ export interface Anuncio {
   favoritos?: number
 }
 
-export interface MeuPokemon {
-  conta: string
-  nome: string
-  speciesId?: number
-  shiny: boolean
-  level?: number
-  nota?: number
-  quality?: number
-  potencia?: number
-  ivTotal?: number
-  refinoTotal?: number
-  tmElemental?: string | null
-  poder?: number
-}
-
 const arq = () => join(pastaDados(), 'mercado-observado.json')
 const arqMeus = () => join(pastaDados(), 'meus-pokemons.json')
 const arqExemplo = () => join(pastaDados(), 'mercado-exemplos.json')
@@ -64,7 +52,12 @@ function ler<T>(a: string, padrao: T): T {
   }
 }
 
-const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
+const num = (v: unknown) =>
+  typeof v === 'number' && Number.isFinite(v)
+    ? v
+    : typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v))
+      ? Number(v)
+      : undefined
 
 let anuncios: Record<string, Anuncio> | null = null
 let meus: Record<string, MeuPokemon[]> | null = null
@@ -79,8 +72,10 @@ function ficha(f: any) {
   if (!f || typeof f !== 'object') return {}
   const ivs = f.ivs && typeof f.ivs === 'object' ? f.ivs : undefined
   return {
+    id: num(f.id) ?? num(f.pid) ?? num(f.uid),
     nome: String(f.apelido ? `${f.nome}` : (f.nome ?? (f.speciesId ? `#${f.speciesId}` : '?'))),
     speciesId: num(f.speciesId),
+    looktype: num(f.looktype) ?? num(f.sprite),
     shiny: !!f.shiny,
     level: num(f.level),
     nota: num(f.nota),
@@ -163,16 +158,20 @@ function lerWelcome(conta: string, msg: any) {
     const f = ficha(p)
     return {
       conta,
+      id: f.id,
       nome: f.nome ?? '?',
       speciesId: f.speciesId,
+      looktype: f.looktype,
       shiny: f.shiny ?? false,
       level: f.level,
       nota: f.nota,
       quality: f.quality,
       potencia: f.potencia,
       ivTotal: f.ivTotal,
+      ivs: f.ivs,
       refinoTotal: f.refinoTotal,
       tmElemental: f.tmElemental,
+      tmAoe: f.tmAoe,
       poder: f.poder,
     }
   })

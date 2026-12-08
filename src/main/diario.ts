@@ -1,7 +1,8 @@
 import { execFileSync, spawn } from 'node:child_process'
-import { appendFileSync, existsSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { app } from 'electron'
+import { format } from 'node:util'
+import { app, BrowserWindow, Menu, shell } from 'electron'
 import { pastaDados } from './store'
 
 // Diário em disco (vigia-log.txt): o que aconteceu com o Vigia e com o Windows (tela bloqueada, travamentos, quedas
@@ -10,15 +11,184 @@ import { pastaDados } from './store'
 const arq = () => join(pastaDados(), 'vigia-log.txt')
 const MAX = 2 * 1024 * 1024
 
+let janelaLogs: BrowserWindow | null = null
+let janelaLogsPronta = false
+
 export function anotar(texto: string) {
+  const quando = new Date().toLocaleString('pt-BR', { hour12: false })
+  const linha = `${quando}  ${texto}`
   try {
     const a = arq()
     if (existsSync(a) && statSync(a).size > MAX) renameSync(a, a.replace(/\.txt$/, '.antigo.txt'))
-    const quando = new Date().toLocaleString('pt-BR', { hour12: false })
-    appendFileSync(a, `${quando}  ${texto}\n`)
+    appendFileSync(a, `${linha}\n`)
   } catch {
     /* disco cheio etc.: não derruba nada */
   }
+  if (janelaLogs && !janelaLogs.isDestroyed() && janelaLogsPronta) {
+    void janelaLogs.webContents.executeJavaScript(`window.__addLog && window.__addLog(${JSON.stringify(linha)})`).catch(() => { })
+  }
+}
+
+let consoleCapturado = false
+/** Como o Vigia abre sem CMD, grava console.warn / console.error no diário e mostra na janela de logs. */
+export function iniciarCapturaConsole() {
+  if (consoleCapturado) return
+  consoleCapturado = true
+  const origErr = console.error.bind(console)
+  const origWarn = console.warn.bind(console)
+  let dentro = false
+  const encaminhar = (tag: string, args: unknown[]) => {
+    if (dentro) return
+    dentro = true
+    try {
+      anotar(`[${tag}] ${format(...args)}`)
+    } finally {
+      dentro = false
+    }
+  }
+  console.error = (...args: unknown[]) => {
+    origErr(...args)
+    encaminhar('ERRO console', args)
+  }
+  console.warn = (...args: unknown[]) => {
+    origWarn(...args)
+    encaminhar('AVISO console', args)
+  }
+}
+
+function lerUltimasLinhas(limite = 600): string[] {
+  try {
+    const a = arq()
+    if (!existsSync(a)) return []
+    const linhas = readFileSync(a, 'utf8').split(/\r?\n/).filter(Boolean)
+    return linhas.slice(-limite)
+  } catch {
+    return []
+  }
+}
+
+const HTML_LOGS = `<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<title>Logs — Vigia</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #1b1b1e; color: #f2f2f4; font: 13px/1.45 Consolas, 'Cascadia Mono', monospace; display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #232327; border-bottom: 1px solid #303036; font-family: 'Segoe UI', system-ui, sans-serif; }
+  input[type="search"] { flex: 1; background: #161619; color: #f2f2f4; border: 1px solid #303036; border-radius: 6px; padding: 5px 9px; font: inherit; }
+  button { background: #2a2a2f; color: #f2f2f4; border: 1px solid #303036; border-radius: 6px; padding: 5px 10px; font: inherit; cursor: pointer; }
+  button:hover { background: #333339; }
+  label { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; color: #a3a3ab; user-select: none; }
+  #cnt { color: #6f6f78; font-size: 12px; }
+  #lista { flex: 1; overflow: auto; padding: 10px 12px; white-space: pre-wrap; word-break: break-word; }
+  .l { padding: 1px 0; }
+  .l.aviso { color: #ddc06e; }
+  .l.erro { color: #e57c87; }
+  .l.guarda { color: #6b8fd6; }
+</style>
+</head>
+<body>
+  <header>
+    <input id="q" type="search" placeholder="Filtrar logs… (Ctrl+Shift+L ou Esc fecha)" />
+    <span id="cnt">0 linhas</span>
+    <label><input id="auto" type="checkbox" checked /> Auto-rolar</label>
+    <button id="copiar">Copiar</button>
+    <button id="limpar">Limpar tela</button>
+  </header>
+  <main id="lista"></main>
+  <script>
+    const el = document.getElementById('lista');
+    const q = document.getElementById('q');
+    const auto = document.getElementById('auto');
+    const cnt = document.getElementById('cnt');
+    let todas = [];
+    const classe = (s) => /\\bERRO\\b|Erro não tratado|caiu/i.test(s) ? 'erro' : /\\bAVISO\\b/i.test(s) ? 'aviso' : /\\[guarda\\]/i.test(s) ? 'guarda' : '';
+    const render = () => {
+      const f = q.value.trim().toLowerCase();
+      const vis = f ? todas.filter((l) => l.toLowerCase().includes(f)) : todas;
+      el.innerHTML = '';
+      const frag = document.createDocumentFragment();
+      for (const l of vis) {
+        const d = document.createElement('div');
+        d.className = 'l ' + classe(l);
+        d.textContent = l;
+        frag.appendChild(d);
+      }
+      el.appendChild(frag);
+      cnt.textContent = vis.length + ' linhas';
+      if (auto.checked) el.scrollTop = el.scrollHeight;
+    };
+    window.__setLogs = (linhas) => { todas = Array.isArray(linhas) ? linhas : []; render(); };
+    window.__addLog = (linha) => {
+      todas.push(linha);
+      if (todas.length > 2000) todas.shift();
+      const f = q.value.trim().toLowerCase();
+      if (!f || linha.toLowerCase().includes(f)) {
+        const d = document.createElement('div');
+        d.className = 'l ' + classe(linha);
+        d.textContent = linha;
+        el.appendChild(d);
+        cnt.textContent = el.childElementCount + ' linhas';
+        if (auto.checked) el.scrollTop = el.scrollHeight;
+      }
+    };
+    q.addEventListener('input', render);
+    document.getElementById('limpar').onclick = () => { todas = []; render(); };
+    document.getElementById('copiar').onclick = () => navigator.clipboard && navigator.clipboard.writeText(todas.join('\\n'));
+    window.addEventListener('keydown', (e) => { if (e.key === 'Escape') window.close(); });
+  </script>
+</body>
+</html>`
+
+/** Abre (ou alterna, quando chamado pelo atalho Ctrl+Shift+L) a janela de logs em tempo real. */
+export function abrirJanelaLogs(pai?: BrowserWindow | null, alternar = false) {
+  if (janelaLogs && !janelaLogs.isDestroyed()) {
+    if (alternar && janelaLogs.isFocused()) {
+      janelaLogs.close()
+      return
+    }
+    if (janelaLogs.isMinimized()) janelaLogs.restore()
+    janelaLogs.show()
+    janelaLogs.focus()
+    return
+  }
+  janelaLogsPronta = false
+  const w = new BrowserWindow({
+    width: 960,
+    height: 580,
+    title: 'Logs — Vigia',
+    backgroundColor: '#1b1b1e',
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+  })
+  const recarregar = () => {
+    if (w.isDestroyed()) return
+    void w.webContents.executeJavaScript(`window.__setLogs && window.__setLogs(${JSON.stringify(lerUltimasLinhas())})`).catch(() => { })
+  }
+  w.setMenu(
+    Menu.buildFromTemplate([
+      { label: 'Abrir vigia-log.txt', click: () => void shell.openPath(arq()) },
+      { label: 'Abrir pasta de dados', click: () => void shell.openPath(pastaDados()) },
+      { label: 'Recarregar', click: recarregar },
+      {
+        label: 'DevTools do Vigia',
+        click: () => {
+          if (pai && !pai.isDestroyed()) pai.webContents.toggleDevTools()
+        },
+      },
+    ]),
+  )
+  w.webContents.once('did-finish-load', () => {
+    janelaLogsPronta = true
+    recarregar()
+  })
+  w.on('closed', () => {
+    janelaLogs = null
+    janelaLogsPronta = false
+  })
+  void w.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(HTML_LOGS))
+  janelaLogs = w
 }
 
 // ---------------------------------------------------------------------------------------------------------------

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, Menu, nativeImage, powerMonitor, powerSaveBlocker, session, shell, Tray, webContents } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, powerMonitor, powerSaveBlocker, session, shell, Tray, webContents } from 'electron'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Config, Evento, Plataforma, StatusConta, StatusGeral, StatusLive } from '@shared/types'
@@ -12,12 +12,12 @@ import { livesDoIdleDeck } from './idledeck'
 import { Verificador } from './verificador'
 import { AuditorPontos } from './pontos'
 import { Rodizio } from './rodizio'
-import { observar, salvarObservatorio } from './observatorio'
+import { meusPokemons, observar, salvarObservatorio } from './observatorio'
 import { claudeInstalado, conversaParaTela, limparConversa, pararAgente, perguntar, testarFerramentas } from './agente'
 import { ajustarAutomaticas, atualizarOficiais, comLiveAberta, oficiais, registrarRemovidas } from './oficiais'
-import { anotar, aplicarInicioComWindows, bater, iniciarGuarda } from './diario'
+import { abrirJanelaLogs, anotar, aplicarInicioComWindows, bater, iniciarCapturaConsole, iniciarGuarda } from './diario'
 import { ModoJogo } from './modojogo'
-import { definirContas, registrarPvp, reprocessarSeNecessario, semearDoCatalogo } from './pvp'
+import { definirContas, estadoPvp, registrarPvp, reprocessarSeNecessario, semearDoCatalogo } from './pvp'
 import { bloqueados, enxugarSessoesDasLives } from './enxuto'
 import { estatisticas, gravarJson, lerConfig, pastaDados, persistirEstatisticas, salvarConfig } from './store'
 
@@ -40,6 +40,7 @@ app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
 let janela: BrowserWindow | null = null
 let bandeja: Tray | null = null
 let saindo = false
+let confirmandoFechar = false
 let cfg: Config = lerConfig()
 // O PvP acha o lado do usuário pelo nick: os nomes das contas no Vigia são os nicks no jogo.
 definirContas(() => cfg.contas.map((c) => c.nome))
@@ -211,10 +212,42 @@ function criarJanela() {
 
   // Fechar a janela manda para a bandeja; as contas continuam rodando.
   janela.on('close', (e) => {
-    if (!saindo) {
-      e.preventDefault()
+    if (saindo) return
+    e.preventDefault()
+    if (!cfg.monitor.avisarAoMinimizarBandeja || process.env.VIGIA_CAPTURA) {
       janela?.hide()
+      return
     }
+    if (confirmandoFechar || !janela || janela.isDestroyed()) return
+    confirmandoFechar = true
+    void dialog
+      .showMessageBox(janela, {
+        type: 'info',
+        title: 'Vigia continua rodando',
+        message: 'O Vigia não foi fechado de verdade',
+        detail:
+          'Ao clicar no X, a janela é minimizada para a bandeja do sistema (ícone da pokébola perto do relógio) e suas contas continuam rodando.\n\nPara encerrar tudo, clique com o botão direito no ícone da bandeja e escolha "Sair" — ou use "Sair de verdade" abaixo.',
+        buttons: ['Continuar na bandeja', 'Sair de verdade', 'Cancelar'],
+        defaultId: 0,
+        cancelId: 2,
+        checkboxLabel: 'Nunca mais mostrar este aviso',
+        checkboxChecked: false,
+      })
+      .then(({ response, checkboxChecked }) => {
+        if (response === 2) return
+        if (checkboxChecked && cfg.monitor.avisarAoMinimizarBandeja) {
+          aplicarConfig({ ...cfg, monitor: { ...cfg.monitor, avisarAoMinimizarBandeja: false } })
+        }
+        if (response === 1) {
+          saindo = true
+          app.quit()
+        } else if (janela && !janela.isDestroyed()) {
+          janela.hide()
+        }
+      })
+      .finally(() => {
+        confirmandoFechar = false
+      })
   })
 
   // Avisa a interface quando a janela some (minimizada/bandeja): ela esconde as abas para não desenhar à toa.
@@ -253,6 +286,7 @@ function criarBandeja() {
   bandeja.setContextMenu(
     Menu.buildFromTemplate([
       { label: 'Abrir Vigia', click: () => janela?.show() },
+      { label: 'Abrir logs (Ctrl+Shift+L)', click: () => abrirJanelaLogs(janela) },
       { type: 'separator' },
       {
         label: 'Sair (para todas as contas)',
@@ -264,6 +298,18 @@ function criarBandeja() {
     ]),
   )
   bandeja.on('click', () => janela?.show())
+}
+
+// Atalho Ctrl+Shift+L funciona em qualquer tela do Vigia, inclusive com o foco dentro de um <webview> do jogo.
+function registrarAtalhoLogs() {
+  app.on('web-contents-created', (_e, wc) => {
+    wc.on('before-input-event', (event, input) => {
+      if (input.type === 'keyDown' && input.control && input.shift && !input.alt && input.key.toLowerCase() === 'l') {
+        event.preventDefault()
+        abrirJanelaLogs(janela, true)
+      }
+    })
+  })
 }
 
 function registrarIpc() {
@@ -301,6 +347,7 @@ function registrarIpc() {
   ipcMain.handle('eventos:obter', () => eventos)
   ipcMain.handle('mercado:avisos', () => avisosMercado())
   ipcMain.handle('meta:obter', (_e, forcar?: boolean) => obterMeta(!!forcar))
+  ipcMain.handle('pvp:contas', () => ({ estado: estadoPvp(), pokemons: meusPokemons() }))
   ipcMain.handle('alerta:testar', async () => {
     limparAntiSpam()
     const r = await alertar(cfg, { titulo: 'Vigia: teste de alerta', texto: 'Se você está lendo isso, os alertas estão funcionando.', chave: 'teste' }, () =>
@@ -465,6 +512,8 @@ function userAgentDeChrome() {
 
 app.whenReady().then(() => {
   app.setAppUserModelId('Vigia')
+  iniciarCapturaConsole()
+  registrarAtalhoLogs()
   const ua = userAgentDeChrome()
   for (const p of ['persist:live-twitch', 'persist:live-kick', 'persist:verificador-kick']) session.fromPartition(p).setUserAgent(ua)
   liberarLoginDoGoogle()
@@ -579,7 +628,7 @@ async function capturasDeTeste(pasta: string) {
       const w = new BrowserWindow({ show: false, width: 900, height: 700, webPreferences: { partition: 'persist:live-kick' } })
       const ler = `JSON.stringify({ host: location.hostname, ua: navigator.userAgent.slice(-40), uaData: navigator.userAgentData ? navigator.userAgentData.brands.map((b) => b.brand).join('/') : null })`
       for (const u of ['https://accounts.google.com/signin', 'https://kick.com/']) {
-        await w.loadURL(u).catch(() => {})
+        await w.loadURL(u).catch(() => { })
         await espera(3000)
         historico.push({ apos: 'google', pagina: await w.webContents.executeJavaScript(ler).catch((e) => String(e)) })
         if (u.includes('google')) writeFileSync(join(pasta, 'google.png'), (await w.webContents.capturePage()).toPNG())

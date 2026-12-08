@@ -19,6 +19,7 @@ const api: ApiVigia & { aoSom: (cb: () => void) => () => void } = {
   obterEstatisticas: () => ipcRenderer.invoke('estatisticas:obter'),
   obterEventos: () => ipcRenderer.invoke('eventos:obter'),
   obterMeta: (forcar) => ipcRenderer.invoke('meta:obter', forcar),
+  obterPvpContas: () => ipcRenderer.invoke('pvp:contas'),
   testarAlerta: () => ipcRenderer.invoke('alerta:testar'),
   obterAvisosMercado: () => ipcRenderer.invoke('mercado:avisos'),
   aoAvisoMercado: ouvir('aviso-mercado'),
