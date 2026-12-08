@@ -200,6 +200,12 @@ export function Configuracoes(props: { cfg: Config; salvar: (c: Config) => void 
         <div className="pilha">
           <Chave checked={c.monitor.recarregarSozinho} onChange={(v) => monitor({ recarregarSozinho: v })} titulo="Recarregar sozinho quando cair ou travar" />
           <Chave checked={c.monitor.abrirComWindows} onChange={(v) => monitor({ abrirComWindows: v })} titulo="Abrir o Vigia sozinho quando o Windows ligar" />
+          <Chave
+            checked={c.monitor.avisarAoMinimizarBandeja}
+            onChange={(v) => monitor({ avisarAoMinimizarBandeja: v })}
+            titulo="Avisar ao clicar no X que o Vigia continua na bandeja"
+            descricao="Mostra um aviso explicando que fechar a janela não encerra as contas."
+          />
           <label className="campo curto">
             <span>Considerar travada após (minutos sem dados do jogo)</span>
             <input type="number" min={1} max={60} value={c.monitor.minutosSemDadosParaTravado} onChange={(e) => monitor({ minutosSemDadosParaTravado: Math.max(1, Number(e.target.value) || 3) })} />

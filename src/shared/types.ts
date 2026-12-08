@@ -35,6 +35,7 @@ export interface Config {
     minutosSemDadosParaTravado: number
     textosVigiados: string[]
     abrirComWindows: boolean // abre o Vigia sozinho quando o Windows liga (depois de tela azul, atualização, queda de luz)
+    avisarAoMinimizarBandeja: boolean // mostra popup ao clicar no X explicando que continua rodando na bandeja
   }
   mercado: {
     alertarQuedas: boolean
@@ -68,7 +69,13 @@ export const CONFIG_PADRAO: Config = {
   contas: [],
   lives: [],
   alertas: { windows: true, som: true, discordWebhook: '', telegramToken: '', telegramChatId: '' },
-  monitor: { recarregarSozinho: true, minutosSemDadosParaTravado: 3, textosVigiados: ['verification', 'verificação', 'captcha'], abrirComWindows: true },
+  monitor: {
+    recarregarSozinho: true,
+    minutosSemDadosParaTravado: 3,
+    textosVigiados: ['verification', 'verificação', 'captcha'],
+    abrirComWindows: true,
+    avisarAoMinimizarBandeja: true,
+  },
   mercado: { alertarQuedas: true, alertarAltas: false, quedaMinimaPct: 0 },
   desempenho: { ativo: true, segundosEntrePrints: 20 },
   livesOpcoes: { paginaLeve: false, resgatarBau: true, aceitarAvisoConteudo: true, recarregarHoras: 6, seguirOficiais: false, maxPorPlataforma: 6, minutosEntreChecagens: 3, avisarAoVivo: false, maxTocandoTwitch: 6, maxTocandoKick: 6, rodizioMinutos: 30 },
@@ -183,6 +190,41 @@ export interface AvisoMercado {
   enquantoFora: boolean
 }
 
+// ---- Pokémons das contas e estado de PvP (observados passivamente) ----
+
+export interface MeuPokemon {
+  conta: string
+  id?: number
+  nome: string
+  speciesId?: number
+  looktype?: number
+  shiny: boolean
+  level?: number
+  nota?: number
+  quality?: number
+  potencia?: number
+  ivTotal?: number
+  ivs?: Record<string, number>
+  refinoTotal?: number
+  tmElemental?: string | null
+  tmAoe?: boolean
+  poder?: number
+}
+
+export interface EstadoPvpConta {
+  time?: unknown[]
+  casas?: unknown
+  formacoes?: unknown
+  rank?: unknown
+  posicao?: number
+  atualizadoEm?: number
+}
+
+export interface DadosPvpContas {
+  estado: Record<string, EstadoPvpConta>
+  pokemons: MeuPokemon[]
+}
+
 // ---- Dados de meta PvP (fonte pública: pokepocketferramentas) ----
 
 export interface MetaPk {
@@ -262,6 +304,7 @@ export interface ApiVigia {
   obterEstatisticas(): Promise<Record<string, EstatisticaDia[]>>
   obterEventos(): Promise<Evento[]>
   obterMeta(forcar?: boolean): Promise<MetaDados>
+  obterPvpContas(): Promise<DadosPvpContas>
   testarAlerta(): Promise<string>
   obterAvisosMercado(): Promise<AvisoMercado[]>
   aoAvisoMercado(cb: (a: AvisoMercado[]) => void): () => void
