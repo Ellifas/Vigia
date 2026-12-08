@@ -1,0 +1,43 @@
+import { contextBridge, ipcRenderer } from 'electron'
+import type { ApiVigia } from '@shared/types'
+
+const ouvir = (canal: string) => (cb: (d: any) => void) => {
+  const f = (_e: unknown, d: any) => cb(d)
+  ipcRenderer.on(canal, f)
+  return () => ipcRenderer.removeListener(canal, f)
+}
+
+const api: ApiVigia & { aoSom: (cb: () => void) => () => void } = {
+  obterConfig: () => ipcRenderer.invoke('config:obter'),
+  salvarConfig: (c) => ipcRenderer.invoke('config:salvar', c),
+  registrarWebview: (tipo, id, wcId) => ipcRenderer.invoke('webview:registrar', tipo, id, wcId),
+  recarregarConta: (id) => ipcRenderer.invoke('conta:recarregar', id),
+  recarregarLive: (id) => ipcRenderer.invoke('live:recarregar', id),
+  capturarConta: (id) => ipcRenderer.invoke('conta:capturar', id),
+  abrirLoginLive: (p) => ipcRenderer.invoke('live:login', p),
+  abrirPastaDados: () => ipcRenderer.invoke('dados:abrir'),
+  obterEstatisticas: () => ipcRenderer.invoke('estatisticas:obter'),
+  obterEventos: () => ipcRenderer.invoke('eventos:obter'),
+  obterMeta: (forcar) => ipcRenderer.invoke('meta:obter', forcar),
+  testarAlerta: () => ipcRenderer.invoke('alerta:testar'),
+  obterAvisosMercado: () => ipcRenderer.invoke('mercado:avisos'),
+  aoAvisoMercado: ouvir('aviso-mercado'),
+  aoStatus: ouvir('status'),
+  aoEvento: ouvir('evento'),
+  aoJanelaVisivel: ouvir('janela-visivel'),
+  aoJanelaFocada: ouvir('janela-focada'),
+  aoConfig: ouvir('config'),
+  aoAbrirLive: ouvir('abrir-live'),
+  checarLiveAgora: (id) => ipcRenderer.invoke('live:checar', id),
+  agentePerguntar: (t) => ipcRenderer.invoke('agente:perguntar', t),
+  agenteParar: () => ipcRenderer.invoke('agente:parar'),
+  agenteLimpar: () => ipcRenderer.invoke('agente:limpar'),
+  agenteConversa: () => ipcRenderer.invoke('agente:conversa'),
+  agentePronto: () => ipcRenderer.invoke('agente:pronto'),
+  aoAgente: ouvir('agente'),
+  abrirChatDaLive: (id) => ipcRenderer.invoke('live:chat', id),
+  importarDoIdleDeck: () => ipcRenderer.invoke('lives:idledeck'),
+  aoSom: ouvir('tocar-som'),
+}
+
+contextBridge.exposeInMainWorld('vigia', api)
