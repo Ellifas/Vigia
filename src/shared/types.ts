@@ -483,6 +483,163 @@ export interface CalcResultadoComparacao {
   erro?: string
 }
 
+// ---- Motor de Melhor Hunt (pokepocketferramentas + estado das contas) ----
+
+export type HuntObjetivo = 'xp' | 'xpTreinador' | 'coins' | 'cap' | 'shiny' | 'ovo'
+
+export interface EstadoContaHunt {
+  conta: string
+  nivelTreinador?: number
+  pokemonAtivoId?: number
+  huntAtual?: string
+  vip?: boolean
+  bike?: string
+  xpBoost?: boolean
+  xpBoostPokemon?: boolean
+  lootBoost?: boolean
+  captureBoost?: boolean
+  shinyLure?: boolean
+  sacrificio?: boolean
+  boostGuild?: boolean
+  guildPos?: number
+  twitch?: boolean
+  kick?: boolean
+  atrasadosAlvo?: number
+  atualizadoEm: number
+}
+
+export interface HuntBolaInfo {
+  id: number
+  chave: string
+  nome: string
+  catchRate: number
+  priceGold: number | null
+}
+
+export interface HuntBikeInfo {
+  id: string
+  rotulo: string
+  vel: number
+}
+
+export interface HuntServidorEstado {
+  diaTipo?: string | null
+  diaFim?: number | null
+  eventoTitulo?: string | null
+  xpTreinadorPct: number
+  xpPokemonPct: number
+  farmPct: number
+}
+
+export interface HuntStatusMotor {
+  pronto: boolean
+  versaoJogo: string | null
+  versaoHunts: string | null
+  totalHunts: number
+  servidor: HuntServidorEstado | null
+  bolas: HuntBolaInfo[]
+  bikes: HuntBikeInfo[]
+  regioes: string[]
+  erro?: string
+}
+
+export interface HuntOpcoes {
+  treinador?: number | null
+  bike: string
+  vip: boolean
+  pocao: boolean
+  xpBoost: boolean
+  xpBoostPokemon: boolean
+  lootBoost: boolean
+  sacrificio: boolean
+  boostGuild: boolean
+  guildPos: number
+  twitch: boolean
+  kick: boolean
+  bolaId: number | null
+  captureBoost: boolean
+  shinyLure: boolean
+  liveCaptura: boolean
+  atrasados: boolean
+  atrasadosAlvo?: number | null
+  podio: number
+  tipoDoDia: string // 'auto' | '' | 'DRAGON' etc.
+  escudo: boolean
+  usarEventoServidor: boolean
+  objetivo: HuntObjetivo
+  soLiberadas: boolean
+  semMortes: boolean
+  regiao: string
+  busca?: string
+  minhaHunt?: string
+  limite?: number
+}
+
+export interface HuntPedidoAnalise {
+  pk: CalcEntradaPk
+  op: HuntOpcoes
+}
+
+export interface HuntEspecieItem {
+  id: number
+  nome: string
+  tipos: string[]
+  looktype: number | null
+  w: number
+}
+
+export interface HuntLinha {
+  slug: string
+  nome: string
+  nivel: number
+  regiao: string | null
+  especies: HuntEspecieItem[]
+  liberada: boolean
+  origem: string
+  horasMedidas: number | null
+  melhorGolpe: { nome: string; tipo: string; zmove: boolean } | null
+  efetividade: number
+  inviavel: boolean
+  motivo?: string
+  aoe: boolean
+  ttk: number
+  morto: number
+  porAbate: number
+  kph: number
+  kphFaixa: [number, number]
+  mortesH: number
+  umHit: boolean
+  hitPct: number
+  uptime: number
+  xpPokemonH: number
+  xpTreinadorH: number
+  coinsH: number
+  custoBolasH: number
+  coinsLiqH: number
+  capturaChance: number
+  capturasH: number
+  shinyH: number
+  horasPorShiny: number | null
+  fragOvoH: number
+  fragBikeH: number
+  pedrasH: { nome: string; h: number }[]
+  horasProxMarco: number | null
+  proxMarco: number | null
+  notas: string[]
+}
+
+export interface HuntResultadoAnalise {
+  obedece: boolean
+  nivelMaxObediencia: number | null
+  bonus: { pokemon: number; treinador: number; lootPct: number; itens: { nome: string; mult: number }[] }
+  melhor: HuntLinha | null
+  minhaHunt: HuntLinha | null
+  totalFiltradas: number
+  linhas: HuntLinha[]
+  ms: number
+  erro?: string
+}
+
 // ---- Dados de meta PvP (fonte pública: pokepocketferramentas) ----
 
 export interface MetaPk {
@@ -574,6 +731,9 @@ export interface ApiVigia {
   calcSimular(pk: CalcEntradaPk): Promise<CalcSimulacao>
   calcPreco(pk: CalcEntradaPk): Promise<CalcPrecoModelo>
   calcComparar(pedido: CalcPedidoComparacao): Promise<CalcResultadoComparacao>
+  huntCarregar(forcar?: boolean): Promise<HuntStatusMotor>
+  huntAnalisar(pedido: HuntPedidoAnalise): Promise<HuntResultadoAnalise>
+  huntContas(): Promise<EstadoContaHunt[]>
   testarAlerta(): Promise<string>
   obterAvisosMercado(): Promise<AvisoMercado[]>
   aoAvisoMercado(cb: (a: AvisoMercado[]) => void): () => void

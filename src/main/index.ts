@@ -7,6 +7,7 @@ import type {
   CalcPedidoComparacao,
   Config,
   Evento,
+  HuntPedidoAnalise,
   PedidoHistoricoMercado,
   Plataforma,
   StatusConta,
@@ -23,8 +24,17 @@ import { livesDoIdleDeck } from './idledeck'
 import { Verificador } from './verificador'
 import { AuditorPontos } from './pontos'
 import { Rodizio } from './rodizio'
-import { avaliarPrecoMercado, especiesObservadas, meusPokemons, observar, salvarObservatorio, solicitarHistoricoMercado } from './observatorio'
+import {
+  avaliarPrecoMercado,
+  contasHuntObservadas,
+  especiesObservadas,
+  meusPokemons,
+  observar,
+  salvarObservatorio,
+  solicitarHistoricoMercado,
+} from './observatorio'
 import { carregarMotorCalc, compararCalc, lerFichaCalc, listarEspeciesCalc, precoCalc, simularCalc } from './motorCalc'
+import { analisarHunts, carregarMotorHunt } from './motorHunt'
 import { claudeInstalado, conversaParaTela, limparConversa, pararAgente, perguntar, testarFerramentas } from './agente'
 import { ajustarAutomaticas, atualizarOficiais, comLiveAberta, oficiais, registrarRemovidas } from './oficiais'
 import { abrirJanelaLogs, anotar, aplicarInicioComWindows, bater, iniciarCapturaConsole, iniciarGuarda } from './diario'
@@ -364,6 +374,17 @@ function registrarIpc() {
   ipcMain.handle('calc:simular', (_e, pk: CalcEntradaPk) => simularCalc(pk))
   ipcMain.handle('calc:preco', (_e, pk: CalcEntradaPk) => precoCalc(pk))
   ipcMain.handle('calc:comparar', (_e, pedido: CalcPedidoComparacao) => compararCalc(pedido))
+  ipcMain.handle('hunt:carregar', (_e, forcar?: boolean) => carregarMotorHunt(!!forcar))
+  ipcMain.handle('hunt:analisar', (_e, pedido: HuntPedidoAnalise) => analisarHunts(pedido))
+  ipcMain.handle('hunt:contas', () => {
+    const twitchTocando = [...lives.values()].some((l) => l.live.plataforma === 'twitch' && l.status().estado === 'tocando')
+    const kickTocando = [...lives.values()].some((l) => l.live.plataforma === 'kick' && l.status().estado === 'tocando')
+    return contasHuntObservadas().map((c) => ({
+      ...c,
+      twitch: c.twitch || twitchTocando,
+      kick: c.kick || kickTocando,
+    }))
+  })
   ipcMain.handle('alerta:testar', async () => {
     limparAntiSpam()
     const r = await alertar(cfg, { titulo: 'Vigia: teste de alerta', texto: 'Se você está lendo isso, os alertas estão funcionando.', chave: 'teste' }, () =>

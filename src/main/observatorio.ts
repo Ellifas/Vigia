@@ -6,6 +6,7 @@ import type {
   AvaliacaoMercado,
   ComparavelMercado,
   EspecieObservada,
+  EstadoContaHunt,
   MeuPokemon,
   MoedaMercado,
   PedidoHistoricoMercado,
@@ -17,8 +18,7 @@ import { gravarJson, pastaDados } from './store'
 export type { MeuPokemon }
 
 // Observatório do mercado: guarda tudo o que as suas contas veem no mercado do jogo (vitrine, espécies,
-// favoritos, leilão, histórico de vendas) e os seus próprios pokémons (do "welcome"). Também suporta
-// consulta sob demanda do histórico (somente leitura, com freio) para a Calculadora.
+// favoritos, leilão, histórico de vendas), os seus próprios pokémons e o estado da conta para Hunts.
 
 export interface Anuncio {
   chave: string // origem:id
@@ -52,6 +52,7 @@ export interface Anuncio {
 const arq = () => join(pastaDados(), 'mercado-observado.json')
 const arqMeus = () => join(pastaDados(), 'meus-pokemons.json')
 const arqExemplo = () => join(pastaDados(), 'mercado-exemplos.json')
+const arqContasHunt = () => join(pastaDados(), 'contas-hunt.json')
 const DIAS = 30
 const MAX = 15_000
 
@@ -79,12 +80,14 @@ const normalizar = (s: string) =>
 
 let anuncios: Record<string, Anuncio> | null = null
 let meus: Record<string, MeuPokemon[]> | null = null
+let contasHunt: Record<string, EstadoContaHunt> | null = null
 let medias: { em: number; dias: number; itens: unknown } | null = null
 let exemplos: Record<string, unknown> | null = null
 let sujo = false
 
 const todos = () => (anuncios ??= ler<Record<string, Anuncio>>(arq(), {}))
 const meusPorConta = () => (meus ??= ler<Record<string, MeuPokemon[]>>(arqMeus(), {}))
+const contasHuntMapa = () => (contasHunt ??= ler<Record<string, EstadoContaHunt>>(arqContasHunt(), {}))
 
 function ficha(f: any) {
   if (!f || typeof f !== 'object') return {}
@@ -179,33 +182,81 @@ function lerMarket(msg: any): boolean {
   return salvou > 0
 }
 
-/** "welcome": a lista completa dos pokémons da conta. */
+/** "welcome": lista completa dos pokémons da conta + estado do treinador/boosts para a aba Hunts. */
 function lerWelcome(conta: string, msg: any) {
   const eu = msg?.estado?.eu ?? msg?.eu ?? msg?.estado
   const pks: any[] = Array.isArray(eu?.pokemons) ? eu.pokemons : []
-  if (!pks.length) return
-  meusPorConta()[conta] = pks.map((p) => {
-    const f = ficha(p)
-    return {
+  if (pks.length) {
+    meusPorConta()[conta] = pks.map((p) => {
+      const f = ficha(p)
+      return {
+        conta,
+        id: f.id,
+        nome: f.nome ?? '?',
+        speciesId: f.speciesId,
+        looktype: f.looktype,
+        shiny: f.shiny ?? false,
+        level: f.level,
+        nota: f.nota,
+        quality: f.quality,
+        potencia: f.potencia,
+        ivTotal: f.ivTotal,
+        ivs: f.ivs,
+        refinoTotal: f.refinoTotal,
+        tmElemental: f.tmElemental,
+        tmAoe: f.tmAoe,
+        poder: f.poder,
+      }
+    })
+    gravarJson(arqMeus(), meusPorConta())
+  }
+
+  if (eu && typeof eu === 'object') {
+    const agora = Date.now()
+    const ativo = (v: unknown) => v === true || (typeof v === 'number' && v > agora)
+    const boosts = eu.boosts && typeof eu.boosts === 'object' ? eu.boosts : {}
+    const bikeRaw = String(eu.bike ?? eu.bicicleta?.raridade ?? eu.bicicleta ?? '').toLowerCase()
+    const bike = /lend|legend/.test(bikeRaw)
+      ? 'lendaria'
+      : /mit|myth/.test(bikeRaw)
+        ? 'mitica'
+        : /rar/.test(bikeRaw)
+          ? 'rara'
+          : /incom|uncom/.test(bikeRaw)
+            ? 'incomum'
+            : /comum|common/.test(bikeRaw)
+              ? 'comum'
+              : undefined
+    const equipe = Array.isArray(eu.equipe) ? eu.equipe : Array.isArray(eu.team) ? eu.team : []
+    const ativoId =
+      num(eu.activePokemonId) ??
+      num(eu.pokemonAtivoId) ??
+      num(eu.ativoId) ??
+      num(equipe[0]?.id ?? equipe[0]) ??
+      meusPorConta()[conta]?.[0]?.id
+    const huntRaw = eu.huntSlug ?? eu.hunt?.slug ?? (typeof eu.hunt === 'string' ? eu.hunt : undefined) ?? eu.mapa ?? eu.area
+    contasHuntMapa()[conta] = {
       conta,
-      id: f.id,
-      nome: f.nome ?? '?',
-      speciesId: f.speciesId,
-      looktype: f.looktype,
-      shiny: f.shiny ?? false,
-      level: f.level,
-      nota: f.nota,
-      quality: f.quality,
-      potencia: f.potencia,
-      ivTotal: f.ivTotal,
-      ivs: f.ivs,
-      refinoTotal: f.refinoTotal,
-      tmElemental: f.tmElemental,
-      tmAoe: f.tmAoe,
-      poder: f.poder,
+      nivelTreinador: num(eu.level) ?? num(eu.trainerLevel) ?? num(eu.nivel),
+      pokemonAtivoId: ativoId,
+      huntAtual: typeof huntRaw === 'string' && huntRaw.trim() ? huntRaw.trim() : undefined,
+      vip: ativo(eu.vip) || ativo(eu.vipAte) || ativo(eu.vipUntil),
+      bike,
+      xpBoost: ativo(eu.xpBoost) || ativo(boosts.xp) || ativo(boosts.xpAte),
+      xpBoostPokemon: ativo(eu.xpBoostPokemon) || ativo(boosts.pokexp) || ativo(boosts.pokexpAte),
+      lootBoost: ativo(eu.lootBoost) || ativo(boosts.loot) || ativo(boosts.lootAte),
+      captureBoost: ativo(eu.captureBoost) || ativo(boosts.capture) || ativo(boosts.captura),
+      shinyLure: ativo(eu.shinyLure) || ativo(boosts.shinyLure) || ativo(boosts.lure),
+      sacrificio: ativo(eu.sacrificio) || ativo(boosts.sacrificio),
+      boostGuild: ativo(eu.boostGuild) || ativo(eu.guild?.boostAte) || ativo(boosts.guild),
+      guildPos: num(eu.guildPos) ?? num(eu.guild?.pos) ?? num(eu.guild?.ranking),
+      twitch: ativo(eu.twitchBonus) || ativo(boosts.twitch),
+      kick: ativo(eu.kickBonus) || ativo(boosts.kick),
+      atrasadosAlvo: num(eu.atrasados?.alvo) ?? num(boosts.atrasados?.alvo),
+      atualizadoEm: agora,
     }
-  })
-  gravarJson(arqMeus(), meusPorConta())
+    gravarJson(arqContasHunt(), contasHuntMapa())
+  }
 }
 
 export const TIPOS_DO_OBSERVATORIO = new Set(['market', 'market.historicoGlobal', 'welcome'])
@@ -232,6 +283,7 @@ export function salvarObservatorio() {
 
 export const observados = () => Object.values(todos())
 export const meusPokemons = () => Object.values(meusPorConta()).flat()
+export const contasHuntObservadas = (): EstadoContaHunt[] => Object.values(contasHuntMapa())
 export const mediasDeItens = () => medias
 
 // ------------------------------------------------------------------ Consulta automática do histórico via WebSocket
@@ -297,7 +349,7 @@ export async function solicitarHistoricoMercado(
   }
 }
 
-// ------------------------------------------------------------------ Calculadora de preços
+// ------------------------------------------------------------------ Calculadora de preços locais
 
 const moedaDe = (m?: string): MoedaMercado => (m === 'orb' ? 'orb' : 'gold')
 
@@ -314,7 +366,6 @@ function quantilPonderado(itens: { v: number; w: number }[], p: number): number 
   return Math.round(ord[ord.length - 1].v)
 }
 
-/** Lista de espécies de Pokémon já vistas no mercado (para autocomplete da Calculadora). */
 export function especiesObservadas(): EspecieObservada[] {
   const mapa = new Map<string, EspecieObservada>()
   for (const a of observados()) {
@@ -329,7 +380,6 @@ export function especiesObservadas(): EspecieObservada[] {
   return [...mapa.values()].sort((a, b) => b.vendas - a.vendas || b.anuncios - a.anuncios || a.nome.localeCompare(b.nome))
 }
 
-/** Calcula média de vendas e faixa de preços sugeridos (Vender rápido / Justo / Esperar) em Gemas e Ouro. */
 export function avaliarPrecoMercado(alvo: AlvoAvaliacao): AvaliacaoMercado {
   const alvoNome = alvo.nome ? normalizar(alvo.nome) : ''
   const agora = Date.now()
