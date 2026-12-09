@@ -1,0 +1,32 @@
+# Publica o instalador do Vigia nas Releases quando uma tag de versão é enviada (ex.: v0.2.0).
+# O Vigia instalado procura versão nova nas Releases e se atualiza sozinho.
+# Como publicar: suba o "version" do package.json (ex.: 0.2.0), commit, e então:
+#   git tag v0.2.0 && git push origin main --tags
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write # criar a Release e subir o instalador
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Confere se a tag bate com a versão do package.json
+        shell: bash
+        run: |
+          v="$(node -p "require('./package.json').version")"
+          [ "v$v" = "${GITHUB_REF_NAME}" ] || { echo "Tag ${GITHUB_REF_NAME} ≠ versão v$v do package.json"; exit 1; }
+      - run: npx tsc --noEmit -p tsconfig.json
+      - run: npm run publicar
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

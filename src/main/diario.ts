@@ -269,7 +269,8 @@ const CHAVE_RUN = String.raw`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
 const NOME_RUN = 'Vigia'
 
 export function comandoDeInicio() {
-  return `"${process.execPath}" "${app.getAppPath()}" --auto`
+  // Instalado (Vigia.exe): o próprio exe já é o app. Pelo código: electron.exe + a pasta do projeto.
+  return app.isPackaged ? `"${process.execPath}" --auto` : `"${process.execPath}" "${app.getAppPath()}" --auto`
 }
 
 function lerRun(): string | null {

@@ -3,3 +3,5 @@ out/
 dist/
 *.log
 out-teste/
+out-pacote/
+dist-teste/

@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { constants, setPriority } from 'node:os'
-import { app } from 'electron'
+import { ultimaMedicao } from './monitor'
 
 // Modo jogo: com um jogo da lista aberto (CS2 etc.), o Vigia sai da frente. As lives param (todas vão para a fila,
 // sem página aberta = sem vídeo baixando), as contas viram print (o jogo do pokeidle continua rodando, só não é
@@ -34,7 +34,7 @@ function processosAbertos(): Promise<Set<string>> {
 
 function prioridade(baixa: boolean) {
   const p = baixa ? constants.priority.PRIORITY_BELOW_NORMAL : constants.priority.PRIORITY_NORMAL
-  for (const m of app.getAppMetrics()) {
+  for (const m of ultimaMedicao()) { // a medição do ciclo (consultar de novo zeraria a CPU medida)
     try {
       setPriority(m.pid, p)
     } catch {

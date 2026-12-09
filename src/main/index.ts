@@ -18,7 +18,7 @@ import { amostrador, pastaLeitura } from './amostras'
 import { alertar, limparAntiSpam } from './alertas'
 import { avisosMercado, formatarPreco, lerMensagem, lerOficiais } from './leitor'
 import { obterMeta } from './meta'
-import { deveRepassar, linksDeLive, MonitorConta, MonitorLive, registrarHookWsConta, tratarPopup, type Ganchos } from './monitor'
+import { deveRepassar, medirProcessos, ultimaMedicao, linksDeLive, MonitorConta, MonitorLive, registrarHookWsConta, tratarPopup, type Ganchos } from './monitor'
 import { paginaDoCanal, particaoDaLive } from '@shared/lives'
 import { livesDoIdleDeck } from './idledeck'
 import { Verificador } from './verificador'
@@ -40,6 +40,8 @@ import { ajustarAutomaticas, atualizarOficiais, comLiveAberta, oficiais, registr
 import { abrirJanelaLogs, anotar, aplicarInicioComWindows, bater, iniciarCapturaConsole, iniciarGuarda } from './diario'
 import { atualizarLoginsLives, desconectarLive, loginViaNavegadorReal, obterLoginsLives } from './loginNavegador'
 import { ModoJogo } from './modojogo'
+import { gravarConsumo, somarConsumo } from './consumo'
+import { estadoAtualizacao, iniciarAtualizador, instalarAgora, procurarAtualizacao } from './atualizador'
 import { definirContas, estadoPvp, registrarPvp, reprocessarSeNecessario, semearDoCatalogo } from './pvp'
 import { bloqueados, enxugarSessoesDasLives } from './enxuto'
 import { estatisticas, gravarJson, lerConfig, pastaDados, persistirEstatisticas, salvarConfig } from './store'
@@ -294,10 +296,33 @@ function criarBandeja() {
   const icone = nativeImage.createFromBitmap(px, { width: tam, height: tam })
   bandeja = new Tray(icone)
   bandeja.setToolTip('Vigia — contas rodando')
+  montarMenuBandeja()
+  bandeja.on('click', () => janela?.show())
+}
+
+// O menu muda com o estado da atualização (só aparece no Vigia instalado pelo .exe).
+function montarMenuBandeja() {
+  if (!bandeja) return
+  const a = estadoAtualizacao
+  const itensAtualizacao: Electron.MenuItemConstructorOptions[] =
+    a.fase === 'desligado'
+      ? []
+      : [
+          { type: 'separator' },
+          a.fase === 'pronta'
+            ? { label: `Reiniciar e atualizar para a ${a.nova}`, click: () => instalarAgora() }
+            : {
+                label:
+                  a.fase === 'baixando' ? `Baixando a versão ${a.nova}…` : a.fase === 'procurando' ? 'Procurando atualização…' : `Versão ${a.versao}${a.fase === 'em-dia' ? ' (em dia)' : a.fase === 'erro' ? ' (não consegui procurar)' : ''} · procurar agora`,
+                enabled: a.fase !== 'baixando' && a.fase !== 'procurando',
+                click: () => procurarAtualizacao(),
+              },
+        ]
   bandeja.setContextMenu(
     Menu.buildFromTemplate([
       { label: 'Abrir Vigia', click: () => janela?.show() },
       { label: 'Abrir logs (Ctrl+Shift+L)', click: () => abrirJanelaLogs(janela) },
+      ...itensAtualizacao,
       { type: 'separator' },
       {
         label: 'Sair (para todas as contas)',
@@ -308,7 +333,6 @@ function criarBandeja() {
       },
     ]),
   )
-  bandeja.on('click', () => janela?.show())
 }
 
 // Atalho Ctrl+Shift+L funciona em qualquer tela do Vigia, inclusive com foco dentro de um <webview> do jogo.
@@ -400,6 +424,21 @@ function statusDaLive(l: MonitorLive): StatusLive {
   return { ...s, ...v, ...auditor.status(l.live), ...rodizio.status(l.live.id, v.fase === 'no-ar'), estado: v.fase && v.fase !== 'no-ar' ? 'offline' : s.estado }
 }
 
+// Nome de cada processo para o consumo.json: qual conta, qual live, a interface, o vídeo (GPU)...
+function rotuloDoProcesso() {
+  const nomes = new Map<number, string>()
+  const por = (wc: Electron.WebContents | null | undefined, nome: string) => {
+    if (!wc || wc.isDestroyed()) return
+    const pid = wc.getOSProcessId()
+    nomes.set(pid, nomes.has(pid) ? `${nomes.get(pid)} + ${nome}` : nome)
+  }
+  for (const [id, m] of contas) por(m.wc, `conta ${cfg.contas.find((c) => c.id === id)?.nome ?? id}`)
+  for (const l of lives.values()) por(l.wc, `live ${l.live.plataforma}:${l.live.canal}`)
+  por(janela?.webContents, 'interface do Vigia')
+  const TIPO: Record<string, string> = { Browser: 'processo principal', GPU: 'vídeo e desenho (GPU)', Utility: 'serviços (rede, áudio)', Tab: 'outras páginas (verificador, auditor, login)' }
+  return (pid: number, tipo: string) => nomes.get(pid) ?? TIPO[tipo] ?? tipo
+}
+
 function emitirStatus() {
   const st: StatusGeral = {
     contas: {},
@@ -413,7 +452,7 @@ function emitirStatus() {
   }
   for (const [id, m] of contas) st.contas[id] = m.status() as StatusConta
   for (const [id, l] of lives) st.lives[id] = statusDaLive(l)
-  for (const m of app.getAppMetrics()) {
+  for (const m of ultimaMedicao()) {
     st.memoriaTotalMB += (m.memory.workingSetSize ?? 0) / 1024
     st.cpuTotal += m.cpu.percentCPUUsage
   }
@@ -433,6 +472,9 @@ function laco() {
     ultimaVolta = agora
     voltas++
     if (voltas % 3 === 0) bater()
+    const medicao = medirProcessos() // uma medição de CPU/memória por ciclo, usada pelo status de todas as contas e lives
+    somarConsumo(rotuloDoProcesso(), medicao)
+    if (voltas % 60 === 0) gravarConsumo() // a cada 5 min
     for (const m of contas.values()) m.tique(INTERVALO_S)
     for (const l of lives.values()) l.tique()
     verificador.tique(
@@ -614,6 +656,11 @@ app.whenReady().then(() => {
   const refeito = reprocessarSeNecessario()
   if (refeito) anotar(`PvP: ${refeito.refeitas} partidas resumidas de novo com os lados corrigidos (${refeito.semReplay} sem replay; ${refeito.duvidosas} duvidosas).`)
   aplicarInicioComWindows(cfg.monitor.abrirComWindows)
+  iniciarAtualizador({
+    avisar: (titulo, texto) => ganchos.alerta(titulo, texto, 'atualizacao'),
+    jogando: () => !!modoJogo.jogo,
+    mudou: () => montarMenuBandeja(),
+  })
   for (const ev of ['suspend', 'resume', 'lock-screen', 'unlock-screen', 'on-ac', 'on-battery', 'shutdown'] as const)
     powerMonitor.on(ev as any, () => anotar(`Windows: ${ev}`))
   app.on('render-process-gone', (_e, wc, d) => anotar(`Página caiu (${d.reason}, código ${d.exitCode}): ${wc.getURL().slice(0, 80)}`))
@@ -701,6 +748,20 @@ async function capturasDeTeste(pasta: string) {
     if (aba === 'memoria') {
       const m = app.getAppMetrics().map((x) => ({ pid: x.pid, tipo: x.type, mb: Math.round((x.memory.workingSetSize ?? 0) / 1024) }))
       historico.push({ apos: aba, processos: m.length, totalMb: m.reduce((s, x) => s + x.mb, 0), hosts: hostsVistos, bloqueados })
+      continue
+    }
+    if (/^cpu\d+$/.test(aba)) {
+      // cpuN: CPU de cada processo durante N s (% de 1 núcleo), com o que roda em cada um.
+      const dono = new Map<number, string>()
+      for (const w of webContents.getAllWebContents()) {
+        const u = w.getURL()
+        const rot = u.startsWith('file:') ? (u.includes('renderer') ? 'interface' : 'conta') : u.replace(/^https?:\/\/(www\.)?/, '').slice(0, 40)
+        dono.set(w.getOSProcessId(), dono.has(w.getOSProcessId()) ? `${dono.get(w.getOSProcessId())} + ${rot}` : rot)
+      }
+      app.getAppMetrics()
+      await espera(Number(aba.slice(3)) * 1000)
+      const m = app.getAppMetrics().map((x) => ({ tipo: x.type, roda: dono.get(x.pid), cpu: Math.round(x.cpu.percentCPUUsage * 10) / 10 }))
+      historico.push({ apos: aba, cpuTotal: Math.round(m.reduce((s, x) => s + x.cpu, 0) * 10) / 10, cpu: m.sort((a, b) => b.cpu - a.cpu), lives: statusLives() })
       continue
     }
     if (aba.startsWith('tamanho=')) {

@@ -92,10 +92,19 @@ export interface Ganchos {
   mensagem: (conta: Conta, msg: unknown) => void
 }
 
+// Uma medição por ciclo, para todos. O Chromium mede a CPU "desde a última consulta": quando cada conta/live
+// consultava por conta própria no mesmo instante, todas depois da primeira viam ~0%.
+let ultimasMetricas = new Map<number, Electron.ProcessMetric>()
+export function medirProcessos(): Electron.ProcessMetric[] {
+  const m = app.getAppMetrics()
+  ultimasMetricas = new Map(m.map((x) => [x.pid, x]))
+  return m
+}
+export const ultimaMedicao = () => [...ultimasMetricas.values()]
+
 function metricas(wc: WebContents | null) {
   if (!wc || wc.isDestroyed()) return {}
-  const pid = wc.getOSProcessId()
-  const m = app.getAppMetrics().find((x) => x.pid === pid)
+  const m = ultimasMetricas.get(wc.getOSProcessId())
   if (!m) return {}
   return { memoriaMB: Math.round((m.memory.workingSetSize ?? 0) / 1024), cpu: Math.round(m.cpu.percentCPUUsage * 10) / 10 }
 }
