@@ -78,7 +78,19 @@ export const CONFIG_PADRAO: Config = {
   },
   mercado: { alertarQuedas: true, alertarAltas: false, quedaMinimaPct: 0 },
   desempenho: { ativo: true, segundosEntrePrints: 20 },
-  livesOpcoes: { paginaLeve: false, resgatarBau: true, aceitarAvisoConteudo: true, recarregarHoras: 6, seguirOficiais: false, maxPorPlataforma: 6, minutosEntreChecagens: 3, avisarAoVivo: false, maxTocandoTwitch: 6, maxTocandoKick: 6, rodizioMinutos: 30 },
+  livesOpcoes: {
+    paginaLeve: false,
+    resgatarBau: true,
+    aceitarAvisoConteudo: true,
+    recarregarHoras: 6,
+    seguirOficiais: false,
+    maxPorPlataforma: 6,
+    minutosEntreChecagens: 3,
+    avisarAoVivo: false,
+    maxTocandoTwitch: 6,
+    maxTocandoKick: 6,
+    rodizioMinutos: 30,
+  },
   modoJogo: {
     ativo: true,
     jogos: 'cs2.exe, VALORANT-Win64-Shipping.exe, r5apex.exe, r5apex_dx12.exe, FortniteClient-Win64-Shipping.exe, League of Legends.exe, RainbowSix.exe, cod.exe, dota2.exe, overwatch.exe',
@@ -135,9 +147,15 @@ export interface StatusLive {
   cpu?: number
 }
 
+export interface LoginLive {
+  logado: boolean
+  usuario?: string
+}
+
 export interface StatusGeral {
   contas: Record<string, StatusConta>
   lives: Record<string, StatusLive>
+  loginsLives: Record<Plataforma, LoginLive>
   memoriaTotalMB: number
   cpuTotal: number
   tiposDeMensagem: number
@@ -225,6 +243,246 @@ export interface DadosPvpContas {
   pokemons: MeuPokemon[]
 }
 
+// ---- Mercado observado localmente ----
+
+export type MoedaMercado = 'orb' | 'gold'
+
+export interface AlvoAvaliacao {
+  speciesId?: number
+  nome?: string
+  shiny: boolean
+  level?: number
+  nota?: number
+  quality?: number
+  potencia?: number
+  ivTotal?: number
+  refinoTotal?: number
+  tmAoe?: boolean
+}
+
+export interface ComparavelMercado {
+  origem: 'venda' | 'anuncio'
+  preco: number
+  moeda: MoedaMercado
+  nivel?: number
+  nota?: number
+  quality?: number
+  potencia?: number
+  ivTotal?: number
+  refinoTotal?: number
+  tmElemental?: string | null
+  tmAoe?: boolean
+  quando?: number
+  similaridade: number // 0..100
+}
+
+export interface ResumoMoeda {
+  moeda: MoedaMercado
+  vendasN: number
+  anunciosN: number
+  mediaVendas?: number
+  medianaVendas?: number
+  minVenda?: number
+  maxVenda?: number
+  mediaAnuncios?: number
+  minAnuncio?: number
+  sugeridoRapido?: number // percentil 25 ponderado por similaridade
+  sugeridoJusto?: number // mediana ponderada (P50)
+  sugeridoEsperar?: number // percentil 75 ponderado
+  liquidoRapido?: number
+  liquidoJusto?: number
+  liquidoEsperar?: number
+  baseUsada: 'vendas' | 'misto' | 'nenhuma'
+  confianca: 'alta' | 'media' | 'baixa' | 'sem-dados'
+  comparaveis: ComparavelMercado[]
+}
+
+export interface AvaliacaoMercado {
+  orb: ResumoMoeda
+  gold: ResumoMoeda
+  totalObservado: number
+}
+
+export interface EspecieObservada {
+  nome: string
+  speciesId?: number
+  vendas: number
+  anuncios: number
+}
+
+export interface PedidoHistoricoMercado {
+  speciesId?: number
+  nome?: string
+  shiny?: boolean
+  forcar?: boolean
+}
+
+export interface ResultadoBuscaHistorico {
+  ok: boolean
+  status: 'enviado' | 'cache' | 'sem-conta' | 'sem-ws'
+  mensagem: string
+  conta?: string
+}
+
+// ---- Motor oficial da Calculadora (pokepocketferramentas) ----
+
+export interface StatsSeis {
+  hp: number
+  atk: number
+  def: number
+  spAtk: number
+  spDef: number
+  speed: number
+}
+
+export interface CalcStatusMotor {
+  pronto: boolean
+  versaoJogo: string | null
+  atualizadoEm: string | null
+  especies: number
+  erro?: string
+}
+
+export interface CalcEspecieResumo {
+  speciesId: number
+  nome: string
+  tipos: string[]
+  looktype: number | null
+  lookShiny: number | null
+  mega: boolean
+}
+
+export interface CalcEntradaPk {
+  speciesId: number
+  level: number
+  potencia: number
+  quality: number
+  shiny: boolean
+  ivs: StatsSeis
+  refino?: Partial<StatsSeis>
+  tmElemental?: string | null
+  tmFisico?: boolean
+  tmAoe?: boolean
+  nota?: number | null
+  origem?: number | null
+}
+
+export interface CalcGolpeResumo {
+  nome: string | null
+  power: number | null
+  tipo: string | null
+  categoria: string | null
+  cdMs: number | null
+  zmove: boolean
+}
+
+export interface CalcFormaSimulada extends CalcEspecieResumo {
+  stats: StatsSeis
+  statsPvp: StatsSeis
+  pvp: number
+  pve: number
+  nota: number | null
+  poder: number
+  alcance: number
+  golpe: CalcGolpeResumo | null
+}
+
+export interface CalcSimulacao {
+  speciesId: number
+  nome: string
+  tipos: string[]
+  looktype: number | null
+  lookShiny: number | null
+  mega: boolean
+  lendario: boolean
+  base: StatsSeis
+  stats: StatsSeis
+  statsPvp: StatsSeis
+  nivelPvp: number
+  pvp: number
+  pve: number
+  nota: number | null
+  poder: number
+  alcance: number
+  golpe: CalcGolpeResumo | null
+  score: {
+    pvp: number | null
+    pve: number | null
+    formaPvp: string | null
+    formaPve: string | null
+    ataque: number | null
+    resistencia: number | null
+    pveNv100: number | null
+  }
+  formas: CalcFormaSimulada[]
+  erro?: string
+}
+
+export interface CalcFaixaPreco {
+  rapido: number
+  justo: number
+  esperar: number
+  confianca: number | null
+}
+
+export interface CalcPrecoModelo {
+  gemas: CalcFaixaPreco | null
+  coins: CalcFaixaPreco | null
+  confianca: number | null
+  vendas: number
+  cambio: number | null
+  atualizadoEm?: string | null
+  versaoModelo?: string | null
+  briao?: boolean
+  erro?: string
+}
+
+export interface CalcFichaLida {
+  speciesId: number | null
+  nome: string | null
+  level: number | null
+  potencia: number | null
+  quality: number | null
+  nota: number | null
+  shiny: boolean
+  ivs: Partial<StatsSeis>
+  refino: StatsSeis
+  tmElemental: string | null
+  tmFisico: boolean
+  tmAoe: boolean
+}
+
+export interface CalcPedidoComparacao {
+  a: CalcEntradaPk
+  b: CalcEntradaPk
+  nivel: number
+  aplicarMega: boolean
+  formaIdA?: number | null
+  formaIdB?: number | null
+}
+
+export interface CalcResultadoComparacao {
+  nivel: number
+  nivelPvp: number
+  a: CalcSimulacao
+  b: CalcSimulacao
+  formasA: CalcEspecieResumo[]
+  formasB: CalcEspecieResumo[]
+  duelo: {
+    pctA: number
+    pctB: number
+    poderA: number
+    poderB: number
+    favorito: 'a' | 'b'
+    empate: boolean
+    efA?: number
+    efB?: number
+    golpeA?: string | null
+    golpeB?: string | null
+  } | null
+  erro?: string
+}
+
 // ---- Dados de meta PvP (fonte pública: pokepocketferramentas) ----
 
 export interface MetaPk {
@@ -305,6 +563,17 @@ export interface ApiVigia {
   obterEventos(): Promise<Evento[]>
   obterMeta(forcar?: boolean): Promise<MetaDados>
   obterPvpContas(): Promise<DadosPvpContas>
+  obterMeusPokemons(): Promise<MeuPokemon[]>
+  obterEspeciesObservadas(): Promise<EspecieObservada[]>
+  avaliarMercado(alvo: AlvoAvaliacao): Promise<AvaliacaoMercado>
+  buscarHistoricoMercado(alvo: PedidoHistoricoMercado): Promise<ResultadoBuscaHistorico>
+  aoMercadoAtualizado(cb: () => void): () => void
+  calcCarregar(forcar?: boolean): Promise<CalcStatusMotor>
+  calcEspecies(): Promise<CalcEspecieResumo[]>
+  calcLerFicha(texto: string): Promise<CalcFichaLida | null>
+  calcSimular(pk: CalcEntradaPk): Promise<CalcSimulacao>
+  calcPreco(pk: CalcEntradaPk): Promise<CalcPrecoModelo>
+  calcComparar(pedido: CalcPedidoComparacao): Promise<CalcResultadoComparacao>
   testarAlerta(): Promise<string>
   obterAvisosMercado(): Promise<AvisoMercado[]>
   aoAvisoMercado(cb: (a: AvisoMercado[]) => void): () => void

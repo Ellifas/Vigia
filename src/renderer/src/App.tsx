@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Bot, Coins, Gamepad2, LayoutDashboard, Settings, Swords, Tv } from 'lucide-react'
+import { Bot, Calculator, Coins, Gamepad2, LayoutDashboard, Settings, Swords, Tv } from 'lucide-react'
 import type { Config, Evento, StatusGeral } from '@shared/types'
 import { api, tocarSom } from './api'
 import { Contas } from './paginas/Contas'
@@ -8,21 +8,31 @@ import { Painel } from './paginas/Painel'
 import { Configuracoes } from './paginas/Configuracoes'
 import { PvP } from './paginas/PvP'
 import { Mercado } from './paginas/Mercado'
+import { Calculadora } from './paginas/Calculadora'
 import { Agente } from './paginas/Agente'
 
-type Pagina = 'contas' | 'lives' | 'pvp' | 'mercado' | 'agente' | 'painel' | 'config'
+type Pagina = 'contas' | 'lives' | 'pvp' | 'mercado' | 'calculadora' | 'agente' | 'painel' | 'config'
 
 const MENU: { id: Pagina; rotulo: string; Icone: typeof Tv }[] = [
   { id: 'contas', rotulo: 'Contas', Icone: Gamepad2 },
   { id: 'lives', rotulo: 'Lives', Icone: Tv },
   { id: 'pvp', rotulo: 'PvP', Icone: Swords },
   { id: 'mercado', rotulo: 'Mercado', Icone: Coins },
+  { id: 'calculadora', rotulo: 'Calc', Icone: Calculator },
   { id: 'agente', rotulo: 'Agente', Icone: Bot },
   { id: 'painel', rotulo: 'Painel', Icone: LayoutDashboard },
   { id: 'config', rotulo: 'Ajustes', Icone: Settings },
 ]
 
-const GERAL_VAZIO: StatusGeral = { contas: {}, lives: {}, memoriaTotalMB: 0, cpuTotal: 0, tiposDeMensagem: 0, oficiais: { twitch: [], kick: [], em: 0 } }
+const GERAL_VAZIO: StatusGeral = {
+  contas: {},
+  lives: {},
+  loginsLives: { twitch: { logado: false }, kick: { logado: false } },
+  memoriaTotalMB: 0,
+  cpuTotal: 0,
+  tiposDeMensagem: 0,
+  oficiais: { twitch: [], kick: [], em: 0 },
+}
 
 function Marca() {
   // Olho dentro de um círculo dividido: "vigia".
@@ -117,6 +127,7 @@ export default function App() {
           <div className="camada frente pagina">
             {pagina === 'pvp' && <PvP />}
             {pagina === 'mercado' && <Mercado cfg={cfg} geral={geral} salvar={salvar} />}
+            {pagina === 'calculadora' && <Calculadora />}
             {pagina === 'painel' && <Painel cfg={cfg} geral={geral} eventos={eventos} />}
             {pagina === 'config' && <Configuracoes cfg={cfg} salvar={salvar} />}
           </div>
