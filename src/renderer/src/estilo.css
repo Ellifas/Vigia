@@ -4,25 +4,15 @@
    status dessaturados, espaçamento base 4, texto em 3 níveis.
    ========================================================================== */
 :root {
-  /* superfícies (cada nível ~7% mais claro) */
   --s0: #1b1b1e;
-  /* fundo do app */
   --s1: #232327;
-  /* cartões, menu lateral, barras */
   --s2: #2a2a2f;
-  /* elementos dentro de cartões, hover */
   --s3: #333339;
-  /* pop-overs, selecionado */
   --fundo-input: #161619;
   --linha: #303036;
-  /* bordas: o tom do nível de cima */
-
-  /* texto */
   --t1: #f2f2f4;
   --t2: #a3a3ab;
   --t3: #6f6f78;
-
-  /* destaque (vermelho Pokébola suavizado) e status */
   --destaque: #ef5b6b;
   --destaque-suave: rgba(239, 91, 107, 0.14);
   --ok: #4fae73;
@@ -32,7 +22,6 @@
   --erro: #d04a57;
   --erro-suave: rgba(208, 74, 87, 0.16);
   --info: #6b8fd6;
-
   --raio: 10px;
   --raio-p: 7px;
   color-scheme: dark;
@@ -55,7 +44,6 @@ body {
   font: 14px/1.5 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   user-select: none;
-  /* app de desktop: texto da interface não é selecionável */
   cursor: default;
 }
 
@@ -211,7 +199,6 @@ select {
   width: auto;
 }
 
-/* grupo segmentado (abas pequenas) */
 .segmentos {
   display: inline-flex;
   background: var(--fundo-input);
@@ -231,7 +218,6 @@ select {
   color: var(--t1);
 }
 
-/* interruptor */
 .chave {
   display: inline-flex;
   align-items: center;
@@ -283,7 +269,6 @@ select {
   display: block;
 }
 
-/* selo de estado: ponto + texto */
 .estado {
   display: inline-flex;
   align-items: center;
@@ -345,6 +330,13 @@ select {
   align-items: center;
   gap: 4px;
   padding: 14px 0 12px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+}
+
+.menu::-webkit-scrollbar {
+  display: none;
 }
 
 .marca {
@@ -413,8 +405,6 @@ select {
   overflow: hidden;
 }
 
-/* Camadas empilhadas. As que não estão na tela ficam com as abas escondidas (não desenham = poupam CPU/GPU);
-   timers e conexões continuam (medido: 60 → 1 quadro/s, timers 1/s, CPU 2,3% → 0,2%). */
 .camada {
   position: absolute;
   inset: 0;
@@ -473,6 +463,13 @@ select {
 
 .barra input {
   width: 220px;
+}
+
+.barra input.campo-canal {
+  flex: 1 1 180px;
+  min-width: 140px;
+  max-width: 300px;
+  width: auto;
 }
 
 .uso {
@@ -609,7 +606,6 @@ select {
   outline-color: var(--erro);
 }
 
-/* modo desempenho: o print fica por cima; a aba só "pisca" visível por baixo na hora do print */
 .tile .print {
   position: absolute;
   inset: 0;
@@ -672,6 +668,7 @@ select {
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  transition: box-shadow .3s;
 }
 
 .live header {
@@ -680,7 +677,7 @@ select {
   gap: 8px;
   padding: 6px 6px 6px 10px;
   font-size: 13px;
-  min-height: 40px;
+  min-height: 48px;
 }
 
 .live header strong {
@@ -708,6 +705,26 @@ select {
   opacity: .5;
 }
 
+.live.destaque {
+  box-shadow: 0 0 0 2px var(--destaque);
+}
+
+.live footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 10px;
+  font-size: 12px;
+  color: var(--t2);
+  flex-wrap: wrap;
+}
+
+.live footer>span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .plat {
   width: 8px;
   height: 8px;
@@ -731,7 +748,18 @@ select {
   gap: 4px;
 }
 
-/* ---------- formulários ---------- */
+.pontos .ganho {
+  color: var(--ok);
+  font-weight: 600;
+}
+
+.pontos .sem-ganho,
+footer .sem-ganho {
+  color: #e57c87;
+  font-weight: 600;
+}
+
+/* ---------- formulários e tabelas ---------- */
 .campo {
   display: block;
   margin: 0 0 14px;
@@ -778,7 +806,8 @@ select {
 
 .tabela {
   width: 100%;
-  border-collapse: collapse;
+  border-spacing: 0 4px;
+  border-collapse: separate;
 }
 
 .tabela th {
@@ -800,11 +829,6 @@ select {
 
 .tabela tr td:last-child {
   border-radius: 0 var(--raio-p) var(--raio-p) 0;
-}
-
-.tabela {
-  border-spacing: 0 4px;
-  border-collapse: separate;
 }
 
 .tabela td img {
@@ -915,7 +939,6 @@ select {
 
 .eventos {
   list-style: none;
-  padding: 0;
   margin: 0;
   font-size: 13px;
   background: var(--s1);
@@ -1225,7 +1248,6 @@ input.numero {
   color: var(--t1);
 }
 
-/* barras de rolagem discretas */
 ::-webkit-scrollbar {
   width: 10px;
   height: 10px;
@@ -1241,7 +1263,7 @@ input.numero {
   background: transparent;
 }
 
-/* ---------- lives: oficiais do jogo ---------- */
+/* ---------- lives: oficiais, no ar e aguardando ---------- */
 .oficiais {
   margin: 8px 8px 0;
   background: var(--s1);
@@ -1335,21 +1357,19 @@ input.numero {
   color: var(--aviso);
 }
 
-.live {
-  transition: box-shadow .3s;
+.lives-tudo {
+  flex: 1;
+  overflow: auto;
+  min-height: 0;
 }
 
-.live.destaque {
-  box-shadow: 0 0 0 2px var(--destaque);
-}
-
-/* ---------- lives: no ar / aguardando ---------- */
 .lives-rolagem {
   flex: 1;
   overflow: auto;
   padding: 0 0 16px;
 }
 
+.lives-tudo .lives-rolagem,
 .lives-rolagem .lives-grade {
   flex: none;
   overflow: visible;
@@ -1445,26 +1465,6 @@ input.numero {
   color: var(--t3);
 }
 
-.live header {
-  min-height: 48px;
-}
-
-.live footer {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 7px 10px;
-  font-size: 12px;
-  color: var(--t2);
-  flex-wrap: wrap;
-}
-
-.live footer>span {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
 .aguardando {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
@@ -1514,16 +1514,6 @@ input.numero {
   font-size: 11.5px;
 }
 
-.pontos .ganho {
-  color: var(--ok);
-  font-weight: 600;
-}
-
-.pontos .sem-ganho {
-  color: #e57c87;
-  font-weight: 600;
-}
-
 .rodizio {
   display: inline-flex;
   align-items: center;
@@ -1537,12 +1527,7 @@ input.numero {
   font-size: 12.5px;
 }
 
-footer .sem-ganho {
-  color: #e57c87;
-  font-weight: 600;
-}
-
-/* ---------------------------------------------------------------- agente de compras */
+/* ---------- agente de compras ---------- */
 .agente {
   display: flex;
   flex-direction: column;
@@ -1675,171 +1660,6 @@ footer .sem-ganho {
 
 .agente-entrada button {
   height: 40px;
-}
-
-/* ---------------------------------------------------------------- janela pequena (meia tela, notebook) */
-.menu {
-  overflow-y: auto;
-  overflow-x: hidden;
-  scrollbar-width: none;
-}
-
-.menu::-webkit-scrollbar {
-  display: none;
-}
-
-.lives-tudo {
-  flex: 1;
-  overflow: auto;
-  min-height: 0;
-}
-
-.lives-tudo .lives-rolagem {
-  flex: none;
-  overflow: visible;
-}
-
-.barra input.campo-canal {
-  flex: 1 1 180px;
-  min-width: 140px;
-  max-width: 300px;
-  width: auto;
-}
-
-/* Larguras médias: some o texto de apoio e os rótulos longos (continuam no "title" ao passar o mouse). */
-@media (max-width: 1150px) {
-  .rotulo-longo {
-    display: none;
-  }
-
-  .barra>.dica {
-    display: none;
-  }
-
-  .duas-colunas {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .tabuleiro-quadro {
-    max-width: 520px;
-  }
-
-  .deck-principal {
-    grid-template-columns: 1fr 240px;
-  }
-}
-
-@media (max-width: 900px) {
-  .pagina-interna {
-    padding: 18px 16px 28px;
-  }
-
-  .duas {
-    grid-template-columns: 1fr;
-  }
-
-  .barra {
-    gap: 8px;
-    padding: 8px 10px;
-    min-height: 46px;
-  }
-
-  .barra .uso {
-    gap: 10px;
-  }
-
-  .deck-principal {
-    grid-template-columns: 1fr 180px;
-  }
-
-  .deck {
-    gap: 6px;
-    padding: 6px;
-  }
-
-  .agente-conversa {
-    padding: 12px 12px;
-  }
-
-  .agente-entrada {
-    padding: 10px 12px 12px;
-  }
-
-  .bolha {
-    max-width: 100%;
-  }
-
-  .lives-grade {
-    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  }
-}
-
-/* Estreita: menu só com ícones. */
-@media (max-width: 800px) {
-  .menu {
-    width: 56px;
-    padding-top: 10px;
-  }
-
-  .menu button {
-    width: 44px;
-    padding: 9px 0;
-  }
-
-  .menu-rotulo {
-    display: none;
-  }
-
-  .marca {
-    width: 30px;
-    height: 30px;
-    margin-bottom: 10px;
-  }
-
-  .menu .rodape-menu {
-    font-size: 10px;
-  }
-
-  .barra .uso {
-    display: none;
-  }
-}
-
-/* Baixa: menu mais compacto e cabeçalhos menores. */
-@media (max-height: 700px) {
-  .menu {
-    gap: 2px;
-    padding: 10px 0 8px;
-  }
-
-  .menu button {
-    padding: 6px 0 5px;
-    gap: 2px;
-  }
-
-  .marca {
-    width: 30px;
-    height: 30px;
-    margin-bottom: 8px;
-  }
-
-  .cabecalho {
-    margin-bottom: 14px;
-  }
-
-  .pagina-interna {
-    padding-top: 16px;
-  }
-}
-
-@media (max-height: 580px) {
-  .menu-rotulo {
-    display: none;
-  }
-
-  .menu button {
-    padding: 8px 0;
-  }
 }
 
 /* ---------- calculadora, projeção Mega/PvP e comparador ---------- */
@@ -2033,7 +1853,6 @@ footer .sem-ganho {
   font-weight: 600;
 }
 
-/* comparador */
 .calc-veredito {
   font-size: 14px;
   text-align: center;
@@ -2167,6 +1986,179 @@ footer .sem-ganho {
   background: var(--linha);
 }
 
+/* ---------- hunts (melhor hunt automática) ---------- */
+.hunt-topo-grid {
+  display: grid;
+  grid-template-columns: minmax(340px, 1fr) minmax(420px, 1.35fr);
+  gap: 14px;
+  margin-bottom: 14px;
+  align-items: stretch;
+}
+
+.hunt-pk-controles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.hunt-destaque {
+  border: 1px solid rgba(79, 174, 115, 0.4);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.hunt-melhor-cab {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.hunt-melhor-nome {
+  display: block;
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.hunt-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.hunt-kpi {
+  background: var(--s2);
+  border-radius: var(--raio-p);
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hunt-kpi span {
+  color: var(--t2);
+  font-size: 11.5px;
+}
+
+.hunt-kpi b {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.hunt-kpi small {
+  color: var(--t3);
+  font-size: 11px;
+}
+
+.hunt-comp-atual {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  background: var(--s2);
+  border-radius: var(--raio-p);
+  font-size: 12.5px;
+}
+
+.hunt-bonus-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.hunt-chip {
+  font-size: 11.5px;
+  color: var(--t2);
+  background: var(--s2);
+  padding: 2px 8px;
+  border-radius: 12px;
+}
+
+.hunt-bonus-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.hunt-row {
+  cursor: pointer;
+}
+
+.hunt-row:hover td {
+  background: var(--s3);
+}
+
+.hunt-row.top1 td:first-child {
+  box-shadow: inset 3px 0 0 var(--ok);
+}
+
+.hunt-row.atual td:first-child {
+  box-shadow: inset 3px 0 0 var(--destaque);
+}
+
+.hunt-tag-atual {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  font-size: 10.5px;
+  border-radius: 10px;
+  background: var(--destaque-suave);
+  color: var(--destaque);
+  font-weight: 600;
+}
+
+.hunt-det-row td {
+  background: var(--s0);
+  padding: 12px 14px;
+}
+
+.hunt-det-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+}
+
+.hunt-det-grid>div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* ---------- responsivo ---------- */
+@media (max-width: 1150px) {
+
+  .rotulo-longo,
+  .barra>.dica {
+    display: none;
+  }
+
+  .duas-colunas {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tabuleiro-quadro {
+    max-width: 520px;
+  }
+
+  .deck-principal {
+    grid-template-columns: 1fr 240px;
+  }
+}
+
+@media (max-width: 1080px) {
+  .hunt-topo-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .hunt-kpis,
+  .hunt-bonus-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 1020px) {
 
   .calc-hero,
@@ -2176,9 +2168,117 @@ footer .sem-ganho {
 }
 
 @media (max-width: 900px) {
+  .pagina-interna {
+    padding: 18px 16px 28px;
+  }
 
+  .duas,
   .calc-grid-3,
   .calc-faixas {
     grid-template-columns: 1fr;
+  }
+
+  .barra {
+    gap: 8px;
+    padding: 8px 10px;
+    min-height: 46px;
+  }
+
+  .barra .uso {
+    gap: 10px;
+  }
+
+  .deck-principal {
+    grid-template-columns: 1fr 180px;
+  }
+
+  .deck {
+    gap: 6px;
+    padding: 6px;
+  }
+
+  .agente-conversa {
+    padding: 12px;
+  }
+
+  .agente-entrada {
+    padding: 10px 12px 12px;
+  }
+
+  .bolha {
+    max-width: 100%;
+  }
+
+  .lives-grade {
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  }
+}
+
+@media (max-width: 800px) {
+  .menu {
+    width: 56px;
+    padding-top: 10px;
+  }
+
+  .menu button {
+    width: 44px;
+    padding: 9px 0;
+  }
+
+  .menu-rotulo,
+  .barra .uso {
+    display: none;
+  }
+
+  .marca {
+    width: 30px;
+    height: 30px;
+    margin-bottom: 10px;
+  }
+
+  .menu .rodape-menu {
+    font-size: 10px;
+  }
+}
+
+@media (max-width: 720px) {
+  .hunt-pk-controles {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-height: 700px) {
+  .menu {
+    gap: 2px;
+    padding: 10px 0 8px;
+  }
+
+  .menu button {
+    padding: 6px 0 5px;
+    gap: 2px;
+  }
+
+  .marca {
+    width: 30px;
+    height: 30px;
+    margin-bottom: 8px;
+  }
+
+  .cabecalho {
+    margin-bottom: 14px;
+  }
+
+  .pagina-interna {
+    padding-top: 16px;
+  }
+}
+
+@media (max-height: 580px) {
+  .menu-rotulo {
+    display: none;
+  }
+
+  .menu button {
+    padding: 8px 0;
   }
 }

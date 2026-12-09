@@ -52,12 +52,17 @@ const MODULOS_MAP: Record<string, string> = {
 
 // Todos os 26 .mjs transitivos necessários para importar os módulos acima sem falhas.
 const MODULOS_ARQUIVOS = [
-    'ajustes-especie-espelho.mjs', 'cooldown-golpes.mjs', 'desmoralizado.mjs', 'escala-hunt-level.mjs',
-    'evolucoes-cruzadas.mjs', 'evolucoes-ramificadas.mjs', 'formas.mjs', 'ginasios.mjs',
-    'golpes-especiais.mjs', 'golpes-planilhas.mjs', 'herdar-base-outland.mjs', 'herdar-golpes-orre.mjs',
-    'linhagem-nota.mjs', 'megas.mjs', 'mistico.mjs', 'nota-pokemon.mjs', 'outland-sprite-dex.mjs',
-    'outland.mjs', 'pvp-tabuleiro.mjs', 'refino-stats.mjs', 'sell-value.mjs', 'spawns-filtro.mjs',
-    'sprite-jogo.mjs', 'teto-captura.mjs', 'tipo-efetividade.mjs', 'tm-elemental.mjs',
+    'ajustes-especie-espelho.mjs', 'bestiario.mjs', 'bicicletas.mjs', 'boost-atrasados.mjs',
+    'captura-degrau.mjs', 'casas.mjs', 'chocadeira.mjs', 'cooldown-golpes.mjs',
+    'desmoralizado.mjs', 'dia-sazonal.mjs', 'escala-hunt-level.mjs', 'evolucoes-cruzadas.mjs',
+    'evolucoes-ramificadas.mjs', 'formas.mjs', 'fuso-brasilia.mjs', 'ginasios.mjs',
+    'golpes-especiais.mjs', 'golpes-planilhas.mjs', 'guild-boost.mjs', 'guild-premios.mjs',
+    'herdar-base-outland.mjs', 'herdar-golpes-orre.mjs', 'linhagem-nota.mjs', 'loot-pedras.mjs',
+    'megas.mjs', 'mistico.mjs', 'nota-pokemon.mjs', 'outland-sprite-dex.mjs',
+    'outland.mjs', 'ovo-shiny.mjs', 'pedras-evolucao.mjs', 'pokedex.mjs',
+    'pokemon-nivel-treinador.mjs', 'prey.mjs', 'pvp-tabuleiro.mjs', 'recompensa-hunt.mjs',
+    'refino-stats.mjs', 'sell-value.mjs', 'spawns-filtro.mjs', 'sprite-jogo.mjs',
+    'teto-captura.mjs', 'tipo-efetividade.mjs', 'tm-elemental.mjs',
 ]
 
 const STATS: (keyof StatsSeis)[] = ['hp', 'atk', 'def', 'spAtk', 'spDef', 'speed']
@@ -927,5 +932,20 @@ export async function compararCalc(pedido: CalcPedidoComparacao): Promise<CalcRe
         formasA: escA.formas,
         formasB: escB.formas,
         duelo,
+    }
+
+}
+/** Expõe o catálogo oficial do jogo e o diretório de cache para o motor de Hunts. */
+export async function obterContextoCalc() {
+    const c = await exigirCtx()
+    return {
+        jogo: c.jogo,
+        gi: c.gi,
+        dirJogo: dirJogo(),
+        versaoJogo: c.versao?.versaoJogo ?? null,
+        looktypeDe: (id: number) => {
+            const esp = c.jogo.get(id)
+            return esp ? resumoDe(c, esp).looktype : null
+        },
     }
 }

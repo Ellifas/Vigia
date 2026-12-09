@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Bot, Calculator, Coins, Gamepad2, LayoutDashboard, Settings, Swords, Tv } from 'lucide-react'
+import { Bot, Calculator, Coins, Compass, Gamepad2, LayoutDashboard, Settings, Swords, Tv } from 'lucide-react'
 import type { Config, Evento, StatusGeral } from '@shared/types'
 import { api, tocarSom } from './api'
 import { Contas } from './paginas/Contas'
@@ -9,9 +9,10 @@ import { Configuracoes } from './paginas/Configuracoes'
 import { PvP } from './paginas/PvP'
 import { Mercado } from './paginas/Mercado'
 import { Calculadora } from './paginas/Calculadora'
+import { Hunts } from './paginas/Hunts'
 import { Agente } from './paginas/Agente'
 
-type Pagina = 'contas' | 'lives' | 'pvp' | 'mercado' | 'calculadora' | 'agente' | 'painel' | 'config'
+type Pagina = 'contas' | 'lives' | 'pvp' | 'mercado' | 'calculadora' | 'hunts' | 'agente' | 'painel' | 'config'
 
 const MENU: { id: Pagina; rotulo: string; Icone: typeof Tv }[] = [
   { id: 'contas', rotulo: 'Contas', Icone: Gamepad2 },
@@ -19,6 +20,7 @@ const MENU: { id: Pagina; rotulo: string; Icone: typeof Tv }[] = [
   { id: 'pvp', rotulo: 'PvP', Icone: Swords },
   { id: 'mercado', rotulo: 'Mercado', Icone: Coins },
   { id: 'calculadora', rotulo: 'Calc', Icone: Calculator },
+  { id: 'hunts', rotulo: 'Hunts', Icone: Compass },
   { id: 'agente', rotulo: 'Agente', Icone: Bot },
   { id: 'painel', rotulo: 'Painel', Icone: LayoutDashboard },
   { id: 'config', rotulo: 'Ajustes', Icone: Settings },
@@ -35,7 +37,6 @@ const GERAL_VAZIO: StatusGeral = {
 }
 
 function Marca() {
-  // Olho dentro de um círculo dividido: "vigia".
   return (
     <svg className="marca" viewBox="0 0 36 36" aria-label="Vigia">
       <circle cx="18" cy="18" r="16" fill="#2a2a2f" />
@@ -54,7 +55,7 @@ export default function App() {
   const [geral, setGeral] = useState<StatusGeral>(GERAL_VAZIO)
   const [eventos, setEventos] = useState<Evento[]>([])
   const [janelaVisivel, setJanelaVisivel] = useState(true)
-  const [segundoPlano, setSegundoPlano] = useState(false) // você está em outro programa
+  const [segundoPlano, setSegundoPlano] = useState(false)
   const [focoLive, setFocoLive] = useState<{ id: string; n: number } | null>(null)
 
   useEffect(() => {
@@ -66,7 +67,6 @@ export default function App() {
       api.aoSom(tocarSom),
       api.aoJanelaVisivel(setJanelaVisivel),
       (() => {
-        // Espera 3 s antes de esconder (um alt-tab rápido não pisca nada); ao voltar, é na hora.
         let t: ReturnType<typeof setTimeout> | undefined
         const parar = api.aoJanelaFocada((focada) => {
           clearTimeout(t)
@@ -112,14 +112,12 @@ export default function App() {
         </div>
       </nav>
       <main className="conteudo">
-        {/* Contas e lives ficam sempre montadas (rodando); fora da tela, as abas são escondidas e não desenham. */}
         <div className={`camada ${pagina === 'contas' ? 'frente' : ''} ${contasNaTela ? '' : 'oculta'}`}>
           <Contas cfg={cfg} geral={geral} salvar={salvar} naTela={contasNaTela} segundoPlano={segundoPlano} irConfig={() => setPagina('config')} />
         </div>
         <div className={`camada ${pagina === 'lives' ? 'frente' : ''} ${livesNaTela ? '' : 'oculta'}`}>
           <Lives cfg={cfg} geral={geral} salvar={salvar} foco={focoLive} />
         </div>
-        {/* O chat fica montado o tempo todo: a resposta continua chegando mesmo se você trocar de tela. */}
         <div className={`camada ${pagina === 'agente' ? 'frente' : ''}`}>
           <Agente />
         </div>
@@ -128,6 +126,7 @@ export default function App() {
             {pagina === 'pvp' && <PvP />}
             {pagina === 'mercado' && <Mercado cfg={cfg} geral={geral} salvar={salvar} />}
             {pagina === 'calculadora' && <Calculadora />}
+            {pagina === 'hunts' && <Hunts />}
             {pagina === 'painel' && <Painel cfg={cfg} geral={geral} eventos={eventos} />}
             {pagina === 'config' && <Configuracoes cfg={cfg} salvar={salvar} />}
           </div>
