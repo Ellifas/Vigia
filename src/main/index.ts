@@ -1,21 +1,34 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, powerMonitor, powerSaveBlocker, session, shell, Tray, webContents } from 'electron'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { Config, Evento, Plataforma, StatusConta, StatusGeral, StatusLive } from '@shared/types'
+import type {
+  AlvoAvaliacao,
+  CalcEntradaPk,
+  CalcPedidoComparacao,
+  Config,
+  Evento,
+  PedidoHistoricoMercado,
+  Plataforma,
+  StatusConta,
+  StatusGeral,
+  StatusLive,
+} from '@shared/types'
 import { amostrador, pastaLeitura } from './amostras'
 import { alertar, limparAntiSpam } from './alertas'
 import { avisosMercado, formatarPreco, lerMensagem, lerOficiais } from './leitor'
 import { obterMeta } from './meta'
-import { deveRepassar, linksDeLive, MonitorConta, MonitorLive, tratarPopup, type Ganchos } from './monitor'
+import { deveRepassar, linksDeLive, MonitorConta, MonitorLive, registrarHookWsConta, tratarPopup, type Ganchos } from './monitor'
 import { paginaDoCanal, particaoDaLive } from '@shared/lives'
 import { livesDoIdleDeck } from './idledeck'
 import { Verificador } from './verificador'
 import { AuditorPontos } from './pontos'
 import { Rodizio } from './rodizio'
-import { meusPokemons, observar, salvarObservatorio } from './observatorio'
+import { avaliarPrecoMercado, especiesObservadas, meusPokemons, observar, salvarObservatorio, solicitarHistoricoMercado } from './observatorio'
+import { carregarMotorCalc, compararCalc, lerFichaCalc, listarEspeciesCalc, precoCalc, simularCalc } from './motorCalc'
 import { claudeInstalado, conversaParaTela, limparConversa, pararAgente, perguntar, testarFerramentas } from './agente'
 import { ajustarAutomaticas, atualizarOficiais, comLiveAberta, oficiais, registrarRemovidas } from './oficiais'
 import { abrirJanelaLogs, anotar, aplicarInicioComWindows, bater, iniciarCapturaConsole, iniciarGuarda } from './diario'
+import { atualizarLoginsLives, desconectarLive, loginViaNavegadorReal, obterLoginsLives } from './loginNavegador'
 import { ModoJogo } from './modojogo'
 import { definirContas, estadoPvp, registrarPvp, reprocessarSeNecessario, semearDoCatalogo } from './pvp'
 import { bloqueados, enxugarSessoesDasLives } from './enxuto'
@@ -27,8 +40,7 @@ if (process.env.VIGIA_DADOS) app.setPath('userData', process.env.VIGIA_DADOS)
 // Uma instância só: abrir de novo traz a janela existente para a frente.
 if (!app.requestSingleInstanceLock()) app.quit()
 
-// Erro não tratado no processo principal: o padrão do Electron é abrir uma caixa "A JavaScript error occurred" que
-// TRAVA o Vigia inteiro até alguém clicar em OK (contas e lives param). Aqui só anota no diário e segue.
+// Erro não tratado no processo principal: anota no diário e segue sem travar contas/lives.
 process.on('uncaughtException', (e) => anotar(`Erro não tratado: ${e?.stack ?? e}`))
 process.on('unhandledRejection', (e: any) => anotar(`Promessa rejeitada sem tratamento: ${e?.stack ?? e}`))
 
@@ -42,7 +54,6 @@ let bandeja: Tray | null = null
 let saindo = false
 let confirmandoFechar = false
 let cfg: Config = lerConfig()
-// O PvP acha o lado do usuário pelo nick: os nomes das contas no Vigia são os nicks no jogo.
 definirContas(() => cfg.contas.map((c) => c.nome))
 const contas = new Map<string, MonitorConta>()
 const lives = new Map<string, MonitorLive>()
@@ -65,12 +76,12 @@ const ganchos: Ganchos = {
     void alertar(cfg, { titulo, texto, chave }, () => enviar('tocar-som', null))
   },
   mensagem: (conta, msg) => {
-    observar(conta.nome, msg)
+    const entrouMercado = observar(conta.nome, msg)
+    if (entrouMercado) enviar('mercado-atualizado', null)
     registrarPvp(conta.nome, msg)
     const ofs = lerOficiais(msg)
     if (ofs) {
       atualizarOficiais(ofs)
-      // O jogo diz que um canal seu está no ar: checa já, sem esperar o próximo ciclo.
       for (const l of cfg.lives) if (ofs[l.plataforma]?.some((o) => o.canal === l.canal && o.aoVivo)) verificador.checarAgora(l.id)
       ajustarLives()
     }
@@ -94,7 +105,6 @@ const ganchos: Ganchos = {
   },
 }
 
-// Canais fora do ar ficam sem página; o verificador checa de tempos em tempos e avisa quando entram/saem.
 const verificador = new Verificador(
   (l, c) => {
     const nome = `${l.canal} (${l.plataforma === 'twitch' ? 'Twitch' : 'Kick'})`
@@ -104,11 +114,8 @@ const verificador = new Verificador(
   (l) => ganchos.evento({ nivel: 'info', texto: `${l.canal} (${l.plataforma === 'twitch' ? 'Twitch' : 'Kick'}) saiu do ar; voltou a só checar` }),
 )
 
-// Lê o saldo de pontos (página completa escondida, uma live por vez, a cada 20 min por canal).
 const auditor = new AuditorPontos()
-// Quais lives no ar ficam com o player aberto (o resto espera na fila).
 const rodizio = new Rodizio()
-// Modo jogo: com o CS2 (ou outro da lista) aberto, pausa as lives e põe o Vigia em prioridade baixa.
 const modoJogo = new ModoJogo(
   () => cfg.modoJogo,
   (jogo) => {
@@ -117,7 +124,6 @@ const modoJogo = new ModoJogo(
   },
 )
 
-// O main mudou a config sozinho (live aberta pelo jogo, modo "seguir oficiais"): salva e avisa a interface.
 function aplicarConfig(novo: Config) {
   cfg = novo
   salvarConfig(cfg)
@@ -139,11 +145,10 @@ function ajustarLives() {
     })
 }
 
-// Clicou num streamer na lista "Twitch/Kick ao vivo" de dentro do jogo: abre na tela de Lives.
 linksDeLive.abrir = (p, canal) => {
   const r = comLiveAberta(cfg, p, canal)
   aplicarConfig({ ...cfg, lives: r.lives })
-  ajustarLives() // no modo automático, abre espaço fechando a automática com menos espectadores
+  ajustarLives()
   if (janela) {
     if (janela.isMinimized()) janela.restore()
     janela.show()
@@ -155,6 +160,7 @@ linksDeLive.abrir = (p, canal) => {
 
 function sincronizarMonitores() {
   for (const c of cfg.contas) {
+    if (c.ativa) registrarHookWsConta(c.id)
     const m = contas.get(c.id)
     if (m) m.atualizarConta(c)
     else contas.set(c.id, new MonitorConta(c, ganchos))
@@ -177,7 +183,7 @@ function criarJanela() {
   janela = new BrowserWindow({
     width: 1500,
     height: 920,
-    minWidth: 640, // cabe em meia tela (encaixe do Windows) até em monitor 1366
+    minWidth: 640,
     minHeight: 480,
     title: 'Vigia',
     show: false,
@@ -192,11 +198,9 @@ function criarJanela() {
     },
   })
 
-  // Nos testes (VIGIA_CAPTURA) a janela abre fora da tela: nada aparece para quem está usando o PC.
   if (process.env.VIGIA_CAPTURA) janela.setPosition(-6000, 0)
   janela.once('ready-to-show', () => (process.env.VIGIA_CAPTURA ? janela?.showInactive() : janela?.show()))
 
-  // Endurece os <webview>: sem Node, sem preload de terceiros, isolamento ligado.
   janela.webContents.on('will-attach-webview', (_e, prefs, params) => {
     delete (prefs as any).preload
     prefs.nodeIntegration = false
@@ -250,10 +254,8 @@ function criarJanela() {
       })
   })
 
-  // Avisa a interface quando a janela some (minimizada/bandeja): ela esconde as abas para não desenhar à toa.
   const avisarVisivel = () => enviar('janela-visivel', !!janela && janela.isVisible() && !janela.isMinimized())
   for (const ev of ['minimize', 'restore', 'hide', 'show'] as const) janela.on(ev as any, avisarVisivel)
-  // Avisa quando você está em outro programa: as contas param de desenhar (viram print) até você voltar ao Vigia.
   janela.on('focus', () => enviar('janela-focada', true))
   janela.on('blur', () => enviar('janela-focada', false))
 
@@ -262,7 +264,6 @@ function criarJanela() {
 }
 
 function criarBandeja() {
-  // Ícone simples 16x16 desenhado em memória (pokébola).
   const tam = 16
   const px = Buffer.alloc(tam * tam * 4)
   for (let y = 0; y < tam; y++)
@@ -300,7 +301,7 @@ function criarBandeja() {
   bandeja.on('click', () => janela?.show())
 }
 
-// Atalho Ctrl+Shift+L funciona em qualquer tela do Vigia, inclusive com o foco dentro de um <webview> do jogo.
+// Atalho Ctrl+Shift+L funciona em qualquer tela do Vigia, inclusive com foco dentro de um <webview> do jogo.
 function registrarAtalhoLogs() {
   app.on('web-contents-created', (_e, wc) => {
     wc.on('before-input-event', (event, input) => {
@@ -321,7 +322,7 @@ function registrarIpc() {
     sincronizarMonitores()
     limparAntiSpam()
     aplicarInicioComWindows(cfg.monitor.abrirComWindows)
-    setTimeout(ajustarLives, 0) // ligou o modo / mudou o limite: aplica já
+    setTimeout(ajustarLives, 0)
     return cfg
   })
   ipcMain.handle('webview:registrar', (_e, tipo: 'conta' | 'live', id: string, wcId: number) => {
@@ -348,6 +349,21 @@ function registrarIpc() {
   ipcMain.handle('mercado:avisos', () => avisosMercado())
   ipcMain.handle('meta:obter', (_e, forcar?: boolean) => obterMeta(!!forcar))
   ipcMain.handle('pvp:contas', () => ({ estado: estadoPvp(), pokemons: meusPokemons() }))
+  ipcMain.handle('calculadora:meusPokemons', () => meusPokemons())
+  ipcMain.handle('calculadora:especies', () => especiesObservadas())
+  ipcMain.handle('calculadora:avaliar', (_e, alvo: AlvoAvaliacao) => avaliarPrecoMercado(alvo))
+  ipcMain.handle('calculadora:buscarHistorico', (_e, alvo: PedidoHistoricoMercado) => {
+    const conectadas = [...contas.values()]
+      .filter((m) => m.estado === 'ok' && m.wc && !m.wc.isDestroyed())
+      .map((m) => ({ nome: m.conta.nome, enviarWs: (p: Record<string, unknown>) => m.enviarWs(p) }))
+    return solicitarHistoricoMercado(alvo, conectadas)
+  })
+  ipcMain.handle('calc:carregar', (_e, forcar?: boolean) => carregarMotorCalc(!!forcar))
+  ipcMain.handle('calc:especies', () => listarEspeciesCalc())
+  ipcMain.handle('calc:lerFicha', (_e, texto: string) => lerFichaCalc(texto))
+  ipcMain.handle('calc:simular', (_e, pk: CalcEntradaPk) => simularCalc(pk))
+  ipcMain.handle('calc:preco', (_e, pk: CalcEntradaPk) => precoCalc(pk))
+  ipcMain.handle('calc:comparar', (_e, pedido: CalcPedidoComparacao) => compararCalc(pedido))
   ipcMain.handle('alerta:testar', async () => {
     limparAntiSpam()
     const r = await alertar(cfg, { titulo: 'Vigia: teste de alerta', texto: 'Se você está lendo isso, os alertas estão funcionando.', chave: 'teste' }, () =>
@@ -357,11 +373,33 @@ function registrarIpc() {
   })
 }
 
-// Status da live = página (monitor) + verificador. Fora do ar não há página: o estado vira 'offline'.
 function statusDaLive(l: MonitorLive): StatusLive {
   const v = verificador.status(l.live)
   const s = l.status()
   return { ...s, ...v, ...auditor.status(l.live), ...rodizio.status(l.live.id, v.fase === 'no-ar'), estado: v.fase && v.fase !== 'no-ar' ? 'offline' : s.estado }
+}
+
+function emitirStatus() {
+  const st: StatusGeral = {
+    contas: {},
+    lives: {},
+    loginsLives: obterLoginsLives(),
+    memoriaTotalMB: 0,
+    cpuTotal: 0,
+    tiposDeMensagem: amostrador.total,
+    oficiais,
+    modoJogo: modoJogo.jogo,
+  }
+  for (const [id, m] of contas) st.contas[id] = m.status() as StatusConta
+  for (const [id, l] of lives) st.lives[id] = statusDaLive(l)
+  for (const m of app.getAppMetrics()) {
+    st.memoriaTotalMB += (m.memory.workingSetSize ?? 0) / 1024
+    st.cpuTotal += m.cpu.percentCPUUsage
+  }
+  st.memoriaTotalMB = Math.round(st.memoriaTotalMB)
+  st.cpuTotal = Math.round(st.cpuTotal * 10) / 10
+  enviar('status', st)
+  bandeja?.setToolTip(`Vigia — ${Object.values(st.contas).filter((c) => c.estado === 'ok').length}/${cfg.contas.filter((c) => c.ativa).length} contas rodando · ${(st.memoriaTotalMB / 1024).toFixed(1)} GB`)
 }
 
 function laco() {
@@ -373,10 +411,9 @@ function laco() {
     if (agora - ultimaVolta > 60_000) anotar(`AVISO o laço principal ficou parado ${Math.round((agora - ultimaVolta) / 60_000)} min (o Vigia congelou ou o Windows o suspendeu).`)
     ultimaVolta = agora
     voltas++
-    if (voltas % 3 === 0) bater() // "estou vivo" para o guarda (a cada 15 s)
+    if (voltas % 3 === 0) bater()
     for (const m of contas.values()) m.tique(INTERVALO_S)
     for (const l of lives.values()) l.tique()
-    // Estado da página só de quem tem player aberto (na fila = sem página = undefined).
     verificador.tique(
       cfg.lives,
       (id) => {
@@ -386,7 +423,7 @@ function laco() {
       cfg.livesOpcoes.minutosEntreChecagens,
     )
     const op = cfg.livesOpcoes
-    const jogando = !!modoJogo.jogo // modo jogo: nenhuma live com player aberto (todas na fila)
+    const jogando = !!modoJogo.jogo
     rodizio.tique(cfg.lives, { twitch: jogando ? 0 : op.maxTocandoTwitch, kick: jogando ? 0 : op.maxTocandoKick }, op.rodizioMinutos, {
       noAr: (l) => verificador.status(l).fase === 'no-ar',
       assistidoHojeS: (l) => verificador.status(l).assistidoHojeS ?? 0,
@@ -396,33 +433,21 @@ function laco() {
       const l = cfg.lives.find((x) => x.id === id)
       return !jogando && !!l && verificador.status(l).fase === 'no-ar' && lives.get(id)?.status().estado === 'tocando'
     })
-    if (voltas % 3 === 0) for (const l of lives.values()) void l.verificar() // a cada 15 s
+    if (voltas % 3 === 0) for (const l of lives.values()) void l.verificar()
     if (voltas % 12 === 0) {
-      for (const m of contas.values()) void m.vigiarTextos() // a cada 1 min
+      for (const m of contas.values()) void m.vigiarTextos()
+      void atualizarLoginsLives()
       amostrador.salvar()
       verificador.salvar()
       salvarObservatorio()
       ajustarLives()
-      // Diagnóstico das lives (onde cada página está, avisos na tela, pontos): para conferir de fora.
       gravarJson(join(pastaDados(), 'lives-diag.json'), { em: new Date().toISOString(), lives: [...lives.values()].map((l) => ({ canal: `${l.live.plataforma}:${l.live.canal}`, ...statusDaLive(l) })) })
     }
-    if (voltas % 6 === 0) persistirEstatisticas() // a cada 30 s
-    const st: StatusGeral = { contas: {}, lives: {}, memoriaTotalMB: 0, cpuTotal: 0, tiposDeMensagem: amostrador.total, oficiais, modoJogo: modoJogo.jogo }
-    for (const [id, m] of contas) st.contas[id] = m.status() as StatusConta
-    for (const [id, l] of lives) st.lives[id] = statusDaLive(l)
-    for (const m of app.getAppMetrics()) {
-      st.memoriaTotalMB += (m.memory.workingSetSize ?? 0) / 1024
-      st.cpuTotal += m.cpu.percentCPUUsage
-    }
-    st.memoriaTotalMB = Math.round(st.memoriaTotalMB)
-    st.cpuTotal = Math.round(st.cpuTotal * 10) / 10
-    enviar('status', st)
-    bandeja?.setToolTip(`Vigia — ${Object.values(st.contas).filter((c) => c.estado === 'ok').length}/${cfg.contas.filter((c) => c.ativa).length} contas rodando · ${(st.memoriaTotalMB / 1024).toFixed(1)} GB`)
+    if (voltas % 6 === 0) persistirEstatisticas()
+    emitirStatus()
   }, INTERVALO_S * 1000)
 }
 
-// Janela de login da Twitch/Kick na mesma sessão das lives (o login pelo Google abre como pop-up permitido).
-// "Chat e pontos": a página completa do canal numa janela, na mesma sessão (já logada). Só existe enquanto aberta.
 const janelasDeChat = new Map<string, BrowserWindow>()
 function abrirChatDaLive(id: string) {
   const l = cfg.lives.find((x) => x.id === id)
@@ -441,14 +466,18 @@ function abrirChatDaLive(id: string) {
     backgroundColor: '#18181b',
     webPreferences: { partition: particaoDaLive(l), contextIsolation: true, nodeIntegration: false, autoplayPolicy: 'no-user-gesture-required' },
   })
-  w.webContents.setAudioMuted(true) // o player leve já está tocando; aqui é só para o chat e a troca de pontos
+  w.webContents.setAudioMuted(true)
   w.webContents.setWindowOpenHandler((d) => tratarPopup(d, false))
   void w.loadURL(paginaDoCanal(l))
   janelasDeChat.set(id, w)
   w.on('closed', () => janelasDeChat.delete(id))
 }
 
-function abrirLoginLive(p: Plataforma) {
+function recarregarLivesDaPlataforma(p: Plataforma) {
+  for (const l of lives.values()) if (l.live.plataforma === p) l.recarregar()
+}
+
+function abrirLoginInterno(p: Plataforma) {
   const w = new BrowserWindow({
     width: 520,
     height: 760,
@@ -460,9 +489,49 @@ function abrirLoginLive(p: Plataforma) {
   w.webContents.setWindowOpenHandler((d) => tratarPopup(d, false))
   void w.loadURL(p === 'twitch' ? 'https://www.twitch.tv/login' : 'https://kick.com/')
   w.on('closed', () => {
-    // Recarrega as lives dessa plataforma para entrarem logadas.
-    for (const l of lives.values()) if (l.live.plataforma === p) l.recarregar()
+    void atualizarLoginsLives().then(() => {
+      recarregarLivesDaPlataforma(p)
+      emitirStatus()
+    })
   })
+}
+
+function iniciarLoginPlataforma(p: Plataforma) {
+  void loginViaNavegadorReal(p, (texto, nivel = 'info') => {
+    ganchos.evento({ nivel, texto })
+  }).then((res) => {
+    if (res === 'ok') {
+      recarregarLivesDaPlataforma(p)
+      emitirStatus()
+    } else if (res === 'sem-navegador') {
+      abrirLoginInterno(p)
+    }
+  })
+}
+
+async function abrirLoginLive(p: Plataforma) {
+  const atual = obterLoginsLives()[p]
+  const nomePlat = p === 'twitch' ? 'Twitch' : 'Kick'
+  if (atual.logado && janela && !janela.isDestroyed()) {
+    const { response } = await dialog.showMessageBox(janela, {
+      type: 'question',
+      title: `Conta da ${nomePlat}`,
+      message: `Você já está logado na ${nomePlat}${atual.usuario ? ` como ${atual.usuario}` : ''}.`,
+      detail: 'Escolha se deseja trocar para outra conta ou desconectar esta sessão no Vigia.',
+      buttons: ['Trocar conta', 'Desconectar', 'Cancelar'],
+      defaultId: 2,
+      cancelId: 2,
+    })
+    if (response === 2) return
+    await desconectarLive(p)
+    recarregarLivesDaPlataforma(p)
+    emitirStatus()
+    if (response === 1) {
+      ganchos.evento({ nivel: 'info', texto: `Conta da ${nomePlat} desconectada no Vigia.` })
+      return
+    }
+  }
+  iniciarLoginPlataforma(p)
 }
 
 app.on('second-instance', () => {
@@ -470,9 +539,6 @@ app.on('second-instance', () => {
   janela?.focus()
 })
 
-// Login com Google (Kick/Twitch): o Google recusa janelas embutidas em apps ("site/navegador não seguro") e, achando
-// que é Chrome, empurra a chave de acesso. Só nas páginas do Google, as sessões das lives se apresentam como Firefox
-// (cabeçalho + navigator, sem as dicas de navegador do Chromium). O resto (Kick, Twitch, jogo) continua igual.
 const UA_FIREFOX = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0'
 const ehGoogle = (url: string) => /^https:\/\/([a-z0-9-]+\.)*(google\.com|gstatic\.com|googleusercontent\.com)(\/|$)/i.test(url)
 function liberarLoginDoGoogle() {
@@ -483,7 +549,6 @@ function liberarLoginDoGoogle() {
       for (const k of Object.keys(h)) if (/^sec-ch-ua/i.test(k)) delete h[k]
       cb({ requestHeaders: h })
     })
-  // navigator.userAgent da aba também precisa dizer Firefox enquanto ela está no Google (e voltar depois).
   app.on('web-contents-created', (_e, wc) => {
     if (!sessoes.includes(wc.session)) return
     wc.on('did-start-navigation', (d: any) => {
@@ -492,8 +557,6 @@ function liberarLoginDoGoogle() {
       if (wc.getUserAgent() !== alvo) wc.setUserAgent(alvo)
     })
   })
-  // Firefox não tem navigator.userAgentData; o Google usa isso para saber que é Chromium. Este script roda antes
-  // da página (só nas sessões das lives) e, só nas páginas do Google, esconde essa propriedade.
   const arq = join(app.getPath('userData'), 'google-como-firefox.js')
   writeFileSync(
     arq,
@@ -504,8 +567,6 @@ function liberarLoginDoGoogle() {
   for (const s of sessoes) s.registerPreloadScript({ type: 'frame', filePath: arq })
 }
 
-// Twitch e Google recusam login em navegador embutido que se identifica como Electron ("algo deu errado").
-// As sessões das lives se apresentam como o Chrome que o Electron já é por dentro, sem os sufixos Electron/Vigia.
 function userAgentDeChrome() {
   return app.userAgentFallback.replace(/\s+Electron\/\S+/i, '').replace(/\s+vigia\/\S+/i, '')
 }
@@ -517,7 +578,6 @@ app.whenReady().then(() => {
   const ua = userAgentDeChrome()
   for (const p of ['persist:live-twitch', 'persist:live-kick', 'persist:verificador-kick']) session.fromPartition(p).setUserAgent(ua)
   liberarLoginDoGoogle()
-  // Lives sem os iframes de anúncio/rastreamento (cada um era um processo de ~145 MB).
   if (!process.env.VIGIA_SEM_ENXUGAR) enxugarSessoesDasLives(['persist:live-twitch', 'persist:live-kick', 'persist:verificador-kick'])
   powerSaveBlocker.start('prevent-app-suspension')
   sincronizarMonitores()
@@ -525,6 +585,7 @@ app.whenReady().then(() => {
   criarJanela()
   criarBandeja()
   laco()
+  void atualizarLoginsLives().then(() => emitirStatus())
   anotar(`Vigia aberto (pid ${process.pid})${process.argv.includes('--auto') ? ' pelo Windows, ao ligar o PC' : ''}.`)
   iniciarGuarda()
   modoJogo.iniciar()
@@ -532,7 +593,6 @@ app.whenReady().then(() => {
   const refeito = reprocessarSeNecessario()
   if (refeito) anotar(`PvP: ${refeito.refeitas} partidas resumidas de novo com os lados corrigidos (${refeito.semReplay} sem replay; ${refeito.duvidosas} duvidosas).`)
   aplicarInicioComWindows(cfg.monitor.abrirComWindows)
-  // O que o Windows fez com o PC: fica no diário para cruzar com quedas.
   for (const ev of ['suspend', 'resume', 'lock-screen', 'unlock-screen', 'on-ac', 'on-battery', 'shutdown'] as const)
     powerMonitor.on(ev as any, () => anotar(`Windows: ${ev}`))
   app.on('render-process-gone', (_e, wc, d) => anotar(`Página caiu (${d.reason}, código ${d.exitCode}): ${wc.getURL().slice(0, 80)}`))
@@ -542,8 +602,6 @@ app.whenReady().then(() => {
   if (process.env.VIGIA_CAPTURA) void capturasDeTeste(process.env.VIGIA_CAPTURA)
 })
 
-// Só para desenvolvimento: VIGIA_CAPTURA=<pasta> abre cada aba e salva um print.
-// Teste: hosts pedidos pelas páginas das lives (para ver o que é anúncio/rastreador).
 const hostsVistos: Record<string, number> = {}
 function contarHostsDasLives() {
   for (const p of ['persist:live-twitch', 'persist:live-kick'])
@@ -559,7 +617,6 @@ function contarHostsDasLives() {
 
 async function capturasDeTeste(pasta: string) {
   if (process.env.VIGIA_HOSTS) contarHostsDasLives()
-  const { readFileSync, writeFileSync } = await import('node:fs')
   const espera = (ms: number) => new Promise((r) => setTimeout(r, ms))
   await espera(6000)
   const c0 = cfg.contas[0]
@@ -572,11 +629,8 @@ async function capturasDeTeste(pasta: string) {
         { anuncio: { preco: 95, moeda: 'orb', ficha: { nome: 'Dragonite', speciesId: 149, shiny: false } }, de: { preco: 80, moeda: 'orb' } },
       ],
     })
-  // VIGIA_SIMULAR_OFICIAIS=<arquivo .json>: injeta uma mensagem do jogo com a lista de streamers oficiais.
-  // Um arquivo com uma lista injeta várias mensagens em sequência (ex.: partidas de PvP).
   if (process.env.VIGIA_SIMULAR_OFICIAIS && c0) {
     const ms = JSON.parse(readFileSync(process.env.VIGIA_SIMULAR_OFICIAIS, 'utf8'))
-    // Passa pelo mesmo filtro das mensagens reais (a que o filtro barra, o Vigia nunca vê).
     for (const m of Array.isArray(ms) ? ms : [ms]) if (deveRepassar(String(m?.t ?? ''), JSON.stringify(m))) ganchos.mensagem(c0, m)
   }
   const abas = (process.env.VIGIA_ABAS ?? 'Contas,PvP,Painel,Config').split(',')
@@ -588,11 +642,9 @@ async function capturasDeTeste(pasta: string) {
   let sufixo = ''
   for (const aba of abas) {
     if (aba.startsWith('link=')) {
-      // Simula o clique num link de dentro do jogo (lista "Twitch/Kick ao vivo").
       tratarPopup({ url: aba.slice(5) })
       await espera(2500)
-      const img = await janela!.webContents.capturePage()
-      writeFileSync(join(pasta, `link_${historico.length}.png`), img.toPNG())
+      writeFileSync(join(pasta, `link_${historico.length}.png`), (await janela!.webContents.capturePage()).toPNG())
       historico.push({ apos: aba, lives: statusLives() })
       continue
     }
@@ -608,43 +660,7 @@ async function capturasDeTeste(pasta: string) {
       }
       continue
     }
-    if (aba === 'kick-sondar') {
-      // Lê, de dentro do player da Kick, o localStorage e a altura do vídeo (para achar a chave de qualidade).
-      const r: unknown[] = []
-      for (const w of webContents.getAllWebContents())
-        if (/kick\.com/.test(w.getURL()))
-          r.push({
-            url: w.getURL(),
-            dados: await w
-              .executeJavaScript(`(() => { const ls = {}; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); ls[k] = String(localStorage.getItem(k)).slice(0, 300) } const v = document.querySelector('video'); return { ls, h: v && v.videoHeight, botoes: Array.from(document.querySelectorAll('button')).map((b) => (b.getAttribute('aria-label') || b.textContent || '').trim()).filter(Boolean).slice(0, 40) } })()`)
-              .catch((e) => String(e)),
-          })
-      writeFileSync(join(pasta, `kick_${historico.length}.json`), JSON.stringify(r, null, 1))
-      historico.push({ apos: aba })
-      continue
-    }
-    if (aba === 'google') {
-      // Confere como a sessão da Kick se apresenta no Google (Firefox) e na Kick (Chrome). Não faz login.
-      const w = new BrowserWindow({ show: false, width: 900, height: 700, webPreferences: { partition: 'persist:live-kick' } })
-      const ler = `JSON.stringify({ host: location.hostname, ua: navigator.userAgent.slice(-40), uaData: navigator.userAgentData ? navigator.userAgentData.brands.map((b) => b.brand).join('/') : null })`
-      for (const u of ['https://accounts.google.com/signin', 'https://kick.com/']) {
-        await w.loadURL(u).catch(() => { })
-        await espera(3000)
-        historico.push({ apos: 'google', pagina: await w.webContents.executeJavaScript(ler).catch((e) => String(e)) })
-        if (u.includes('google')) writeFileSync(join(pasta, 'google.png'), (await w.webContents.capturePage()).toPNG())
-      }
-      w.destroy()
-      continue
-    }
-    if (aba.startsWith('clicar=')) {
-      // Clica num botão pelo texto (ex.: clicar=Importar do IdleDeck).
-      await janela!.webContents.executeJavaScript(`[...document.querySelectorAll('button')].find(b => b.textContent.includes(${JSON.stringify(aba.slice(7))}))?.click()`)
-      await espera(1500)
-      historico.push({ apos: aba, lives: statusLives() })
-      continue
-    }
     if (aba === 'agente-teste') {
-      // Alimenta o observatório com as amostras de VIGIA_AMOSTRAS (pasta leitura/mensagens) e roda as ferramentas.
       const pastaAm = process.env.VIGIA_AMOSTRAS
       if (pastaAm)
         for (const f of ['market.json', 'mercado.favPreco.json', 'welcome.json'])
@@ -656,49 +672,17 @@ async function capturasDeTeste(pasta: string) {
       writeFileSync(join(pasta, 'agente-teste.json'), JSON.stringify(await testarFerramentas(), null, 1))
       continue
     }
-    if (aba.startsWith('perguntar=')) {
-      // Faz uma pergunta de verdade ao agente e guarda os eventos (texto, consultas, erro).
-      const eventos: unknown[] = []
-      const t0 = Date.now()
-      await perguntar(aba.slice(10), (ev) => {
-        eventos.push({ ms: Date.now() - t0, ...ev })
-        enviar('agente', ev)
-      })
-      writeFileSync(join(pasta, 'agente-pergunta.json'), JSON.stringify({ ms: Date.now() - t0, conversa: conversaParaTela(), eventos: eventos.filter((e: any) => e.tipo !== 'texto') }, null, 1))
-      continue
-    }
     if (aba === 'fora' || aba === 'dentro') {
-      // Simula você indo para outro programa (fora) ou voltando ao Vigia (dentro).
       enviar('janela-focada', aba === 'dentro')
       await espera(1000)
       continue
     }
     if (aba === 'memoria') {
-      // Memória por processo, com o que roda em cada um (página principal ou iframe de outro site).
-      const dono = new Map<number, string[]>()
-      for (const w of webContents.getAllWebContents())
-        for (const f of w.mainFrame.framesInSubtree) {
-          const l = dono.get(f.osProcessId) ?? []
-          const u = `${f === w.mainFrame ? '' : 'iframe '}${f.url.slice(0, 70)}`
-          if (!l.includes(u)) l.push(u)
-          dono.set(f.osProcessId, l)
-        }
-      const m = app.getAppMetrics().map((x) => ({ pid: x.pid, tipo: x.type, mb: Math.round((x.memory.workingSetSize ?? 0) / 1024), privMb: Math.round((x.memory.privateBytes ?? 0) / 1024), roda: dono.get(x.pid) }))
-      const total = m.reduce((s, x) => s + x.mb, 0)
-      historico.push({ apos: aba, processos: m.length, totalMb: total, privTotalMb: m.reduce((s, x) => s + x.privMb, 0), m, hosts: hostsVistos, bloqueados })
-      continue
-    }
-    if (aba.startsWith('cpu')) {
-      // cpuN: mede N s de CPU por processo (contas = webviews do tipo conta).
-      const tipo = new Map(webContents.getAllWebContents().map((w) => [w.getOSProcessId(), w.getURL().startsWith('file:') ? 'conta' : w.getType()]))
-      app.getAppMetrics()
-      await espera(Number(aba.slice(3)) * 1000)
-      const m = app.getAppMetrics().map((x) => ({ tipo: tipo.get(x.pid) ?? x.type, cpu: Math.round(x.cpu.percentCPUUsage * 10) / 10 }))
-      historico.push({ apos: aba, cpu: m })
+      const m = app.getAppMetrics().map((x) => ({ pid: x.pid, tipo: x.type, mb: Math.round((x.memory.workingSetSize ?? 0) / 1024) }))
+      historico.push({ apos: aba, processos: m.length, totalMb: m.reduce((s, x) => s + x.mb, 0), hosts: hostsVistos, bloqueados })
       continue
     }
     if (aba.startsWith('tamanho=')) {
-      // tamanho=LxA: redimensiona a janela (testar telas pequenas).
       const [w, h] = aba.slice(8).split('x').map(Number)
       janela!.setMinimumSize(320, 240)
       janela!.setSize(w, h)
@@ -721,8 +705,7 @@ async function capturasDeTeste(pasta: string) {
         `[...document.querySelectorAll('.pvp-topo button, .sub-abas button')].find(b => b.textContent.includes(${JSON.stringify(sub)}))?.click()`,
       )
     await espera(sub ? 2500 : 4000)
-    const img = await janela!.webContents.capturePage()
-    writeFileSync(join(pasta, `${aba.replace(/[^a-z0-9]+/gi, '_')}${sufixo}.png`), img.toPNG())
+    writeFileSync(join(pasta, `${aba.replace(/[^a-z0-9]+/gi, '_')}${sufixo}.png`), (await janela!.webContents.capturePage()).toPNG())
     historico.push({ apos: aba, lives: statusLives() })
   }
   writeFileSync(join(pasta, 'status.json'), JSON.stringify(historico, null, 1))
@@ -732,7 +715,7 @@ async function capturasDeTeste(pasta: string) {
 
 app.on('before-quit', () => {
   anotar('Saindo pelo Sair (o guarda não reabre).')
-  bater(true) // o guarda vê "saiu" e não reabre
+  bater(true)
   saindo = true
   persistirEstatisticas()
   amostrador.salvar()

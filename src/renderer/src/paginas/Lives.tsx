@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronDown, ChevronRight, Download, MessageSquare, Gift, LogIn, Pause, Play, Plus, RotateCw, Sparkles, Tv, Users, X } from 'lucide-react'
+import { ChevronDown, ChevronRight, Download, MessageSquare, Gift, LogIn, Pause, Play, Plus, RotateCw, Sparkles, Tv, UserCheck, Users, X } from 'lucide-react'
 import type { Config, EstadoLive, Live, Oficial, Plataforma, StatusGeral } from '@shared/types'
 import { particaoDaLive, urlDaLive } from '@shared/lives'
 import { api, atras, duracao, novoId } from '../api'
@@ -203,7 +203,7 @@ export function Lives(props: { cfg: Config; geral: StatusGeral; salvar: (c: Conf
   const opcao = (p: Partial<typeof op>) => props.salvar({ ...props.cfg, livesOpcoes: { ...op, ...p } })
   const tocando = noAr.filter((l) => st[l.id]?.estado === 'tocando').length
   const assistidoHoje = lives.reduce((s, l) => s + (st[l.id]?.assistidoHojeS ?? 0), 0)
-  const precisaLogin = (p: Plataforma) => noAr.some((l) => l.plataforma === p && st[l.id]?.logado === false)
+  const precisaLogin = (p: Plataforma) => !props.geral.loginsLives?.[p]?.logado && noAr.some((l) => l.plataforma === p && st[l.id]?.logado === false)
   const memLives = noAr.reduce((s, l) => s + (st[l.id]?.memoriaMB ?? 0), 0)
 
   const acoes = (l: Live, comRecarregar: boolean) => (
@@ -250,212 +250,236 @@ export function Lives(props: { cfg: Config; geral: StatusGeral; salvar: (c: Conf
           <Download size={15} /> <span className="rotulo-longo">Importar do </span>IdleDeck
         </button>
         <span className="espaco" />
-        {(['twitch', 'kick'] as const).map((p) => (
-          <button key={p} className={precisaLogin(p) ? 'primario' : 'fantasma'} onClick={() => void api.abrirLoginLive(p)} title="Abre o login numa janela; ao fechar, as lives recarregam já logadas">
-            <LogIn size={15} /> <span className="rotulo-longo">Entrar na </span>{NOME[p]}
-          </button>
-        ))}
+        {(['twitch', 'kick'] as const).map((p) => {
+          const login = props.geral.loginsLives?.[p]
+          if (login?.logado) {
+            return (
+              <button
+                key={p}
+                className="fantasma"
+                style={{ borderColor: 'rgba(79, 174, 115, 0.45)', color: 'var(--ok)' }}
+                onClick={() => void api.abrirLoginLive(p)}
+                title={`Conectado na ${NOME[p]}${login.usuario ? ` como ${login.usuario}` : ''} · clique para trocar de conta ou desconectar`}
+              >
+                <i className={`plat ${p}`} />
+                <UserCheck size={14} />
+                <span>{login.usuario || `${NOME[p]} logada`}</span>
+              </button>
+            )
+          }
+          return (
+            <button
+              key={p}
+              className={precisaLogin(p) ? 'primario' : 'fantasma'}
+              onClick={() => void api.abrirLoginLive(p)}
+              title="Abre o login numa janela do navegador; ao concluir, as lives recarregam já logadas"
+            >
+              <LogIn size={15} /> <span className="rotulo-longo">Entrar na </span>
+              {NOME[p]}
+            </button>
+          )
+        })}
       </div>
       {/* Daqui para baixo tudo rola junto: em janela baixa, as opções não comem metade da tela. */}
       <div className="lives-tudo">
-      <div className="barra" style={{ background: 'transparent', minHeight: 0, paddingTop: 8, paddingBottom: 0 }}>
-        <span className="uso num">
-          <span>
-            <b>{noAr.length}</b> no ar{noAr.length ? ` (${tocando} tocando)` : ''}
-          </span>
-          {naFila.length > 0 && (
+        <div className="barra" style={{ background: 'transparent', minHeight: 0, paddingTop: 8, paddingBottom: 0 }}>
+          <span className="uso num">
             <span>
-              <b>{naFila.length}</b> na fila
+              <b>{noAr.length}</b> no ar{noAr.length ? ` (${tocando} tocando)` : ''}
             </span>
-          )}
-          <span>
-            <b>{aguardando.length}</b> aguardando
+            {naFila.length > 0 && (
+              <span>
+                <b>{naFila.length}</b> na fila
+              </span>
+            )}
+            <span>
+              <b>{aguardando.length}</b> aguardando
+            </span>
+            <span>
+              <b>{duracao(assistidoHoje)}</b> assistido hoje
+            </span>
+            <span>
+              <b>{(memLives / 1024).toFixed(1)} GB</b> nas lives
+            </span>
           </span>
-          <span>
-            <b>{duracao(assistidoHoje)}</b> assistido hoje
+          {msg && <span className="dica">{msg}</span>}
+          <span className="espaco" />
+          <span className="rodizio" title="Quantas lives de cada plataforma tocam ao mesmo tempo. As outras que estiverem no ar esperam na fila, sem página aberta, e entram quando uma sai do ar (ou no rodízio).">
+            Tocar juntas:
+            <i className="plat twitch" />
+            <select value={op.maxTocandoTwitch} onChange={(e) => opcao({ maxTocandoTwitch: Number(e.target.value) })}>
+              {[1, 2, 3, 4, 5, 6, 8, 10].map((n) => (
+                <option key={n}>{n}</option>
+              ))}
+            </select>
+            <i className="plat kick" />
+            <select value={op.maxTocandoKick} onChange={(e) => opcao({ maxTocandoKick: Number(e.target.value) })}>
+              {[1, 2, 3, 4, 5, 6, 8, 10].map((n) => (
+                <option key={n}>{n}</option>
+              ))}
+            </select>
+            rodízio
+            <select value={op.rodizioMinutos} onChange={(e) => opcao({ rodizioMinutos: Number(e.target.value) })} title="Com fila: de quanto em quanto tempo a live que toca há mais tempo cede a vez">
+              {[0, 15, 30, 45, 60, 90, 120].map((n) => (
+                <option key={n} value={n}>
+                  {n ? `${n} min` : 'desligado'}
+                </option>
+              ))}
+            </select>
           </span>
-          <span>
-            <b>{(memLives / 1024).toFixed(1)} GB</b> nas lives
-          </span>
-        </span>
-        {msg && <span className="dica">{msg}</span>}
-        <span className="espaco" />
-        <span className="rodizio" title="Quantas lives de cada plataforma tocam ao mesmo tempo. As outras que estiverem no ar esperam na fila, sem página aberta, e entram quando uma sai do ar (ou no rodízio).">
-          Tocar juntas:
-          <i className="plat twitch" />
-          <select value={op.maxTocandoTwitch} onChange={(e) => opcao({ maxTocandoTwitch: Number(e.target.value) })}>
-            {[1, 2, 3, 4, 5, 6, 8, 10].map((n) => (
-              <option key={n}>{n}</option>
-            ))}
-          </select>
-          <i className="plat kick" />
-          <select value={op.maxTocandoKick} onChange={(e) => opcao({ maxTocandoKick: Number(e.target.value) })}>
-            {[1, 2, 3, 4, 5, 6, 8, 10].map((n) => (
-              <option key={n}>{n}</option>
-            ))}
-          </select>
-          rodízio
-          <select value={op.rodizioMinutos} onChange={(e) => opcao({ rodizioMinutos: Number(e.target.value) })} title="Com fila: de quanto em quanto tempo a live que toca há mais tempo cede a vez">
-            {[0, 15, 30, 45, 60, 90, 120].map((n) => (
-              <option key={n} value={n}>
-                {n ? `${n} min` : 'desligado'}
-              </option>
-            ))}
-          </select>
-        </span>
-        <label className="chave" title="Kick: só o player (bem mais leve). A Twitch usa sempre a página completa, porque o player sozinho rendia menos pontos.">
-          <input type="checkbox" checked={op.paginaLeve} onChange={(e) => props.salvar({ ...props.cfg, livesOpcoes: { ...op, paginaLeve: e.target.checked } })} />
-          <i />
-          <span>Player leve (Kick)</span>
-        </label>
-        <label className="chave" title="Clica sozinho no baú de bônus de pontos do canal (Twitch)">
-          <input type="checkbox" checked={op.resgatarBau} onChange={(e) => props.salvar({ ...props.cfg, livesOpcoes: { ...op, resgatarBau: e.target.checked } })} />
-          <i />
-          <span>Resgatar baú</span>
-        </label>
-        <label className="chave" title="Notificação quando um canal seu entra ao vivo">
-          <input type="checkbox" checked={op.avisarAoVivo} onChange={(e) => props.salvar({ ...props.cfg, livesOpcoes: { ...op, avisarAoVivo: e.target.checked } })} />
-          <i />
-          <span>Avisar quando entrar</span>
-        </label>
-      </div>
-      <Oficiais cfg={props.cfg} geral={props.geral} salvar={props.salvar} adicionar={(p, canais) => adicionarCanais(canais.map((c) => ({ plataforma: p, canal: c })))} />
-      {lives.length === 0 ? (
-        <div className="vazio">
-          <Tv size={40} strokeWidth={1.5} />
-          <h2>Nenhuma live ainda</h2>
-          <p>Adicione os canais que você farma, ou traga a lista do IdleDeck. Canal fora do ar não abre página nenhuma: o Vigia só confere de tempos em tempos e abre o player quando ele entra.</p>
-          <button className="primario" onClick={() => void importar()}>
-            <Download size={15} /> Importar do IdleDeck
-          </button>
+          <label className="chave" title="Kick: só o player (bem mais leve). A Twitch usa sempre a página completa, porque o player sozinho rendia menos pontos.">
+            <input type="checkbox" checked={op.paginaLeve} onChange={(e) => props.salvar({ ...props.cfg, livesOpcoes: { ...op, paginaLeve: e.target.checked } })} />
+            <i />
+            <span>Player leve (Kick)</span>
+          </label>
+          <label className="chave" title="Clica sozinho no baú de bônus de pontos do canal (Twitch)">
+            <input type="checkbox" checked={op.resgatarBau} onChange={(e) => props.salvar({ ...props.cfg, livesOpcoes: { ...op, resgatarBau: e.target.checked } })} />
+            <i />
+            <span>Resgatar baú</span>
+          </label>
+          <label className="chave" title="Notificação quando um canal seu entra ao vivo">
+            <input type="checkbox" checked={op.avisarAoVivo} onChange={(e) => props.salvar({ ...props.cfg, livesOpcoes: { ...op, avisarAoVivo: e.target.checked } })} />
+            <i />
+            <span>Avisar quando entrar</span>
+          </label>
         </div>
-      ) : (
-        <div className="lives-rolagem" ref={grade}>
-          {noAr.length > 0 && (
-            <>
-              <h3 className="secao-lives">
-                <i className="ponto-vivo" /> No ar <span className="t3">· {noAr.length}</span>
-              </h3>
-              <div className="lives-grade">
-                {noAr.map((l) => {
-                  const s = st[l.id]
-                  const e = s?.estado ?? 'carregando'
-                  return (
-                    <section key={l.id} data-live={l.id} className={`live ${destaque === l.id ? 'destaque' : ''}`}>
-                      <header>
+        <Oficiais cfg={props.cfg} geral={props.geral} salvar={props.salvar} adicionar={(p, canais) => adicionarCanais(canais.map((c) => ({ plataforma: p, canal: c })))} />
+        {lives.length === 0 ? (
+          <div className="vazio">
+            <Tv size={40} strokeWidth={1.5} />
+            <h2>Nenhuma live ainda</h2>
+            <p>Adicione os canais que você farma, ou traga a lista do IdleDeck. Canal fora do ar não abre página nenhuma: o Vigia só confere de tempos em tempos e abre o player quando ele entra.</p>
+            <button className="primario" onClick={() => void importar()}>
+              <Download size={15} /> Importar do IdleDeck
+            </button>
+          </div>
+        ) : (
+          <div className="lives-rolagem" ref={grade}>
+            {noAr.length > 0 && (
+              <>
+                <h3 className="secao-lives">
+                  <i className="ponto-vivo" /> No ar <span className="t3">· {noAr.length}</span>
+                </h3>
+                <div className="lives-grade">
+                  {noAr.map((l) => {
+                    const s = st[l.id]
+                    const e = s?.estado ?? 'carregando'
+                    return (
+                      <section key={l.id} data-live={l.id} className={`live ${destaque === l.id ? 'destaque' : ''}`}>
+                        <header>
+                          <Avatar l={l} url={s?.avatar} />
+                          <div className="live-nome">
+                            <strong>
+                              <i className={`plat ${l.plataforma}`} /> {l.canal}
+                              {l.auto && <Sparkles size={11} className="selo-auto" />}
+                            </strong>
+                            <small title={s?.titulo}>{s?.titulo ?? (s?.aoVivoDesde ? `no ar há ${noArHa(s.aoVivoDesde)}` : 'ao vivo')}</small>
+                          </div>
+                          <span className="espaco" />
+                          {acoes(l, true)}
+                        </header>
+                        <div className="video">
+                          <Webview tipo="live" id={l.id} src={urlDaLive(l, op.paginaLeve)} particao={particaoDaLive(l)} />
+                        </div>
+                        <footer className="num">
+                          <span className={`estado e-${e === 'offline' ? 'offline-live' : e}`}>
+                            {ROTULO[e]}
+                            {e === 'tocando' && s?.qualidade ? ` ${s.qualidade}p` : ''}
+                          </span>
+                          {s?.aoVivoDesde && <span title="Tempo de live">⏱ {noArHa(s.aoVivoDesde)}</span>}
+                          {s?.espectadores && (
+                            <span>
+                              <Users size={12} /> {s.espectadores}
+                            </span>
+                          )}
+                          <span title="Quanto tempo o Vigia assistiu hoje">👁 {duracao(s?.assistidoHojeS ?? 0)}</span>
+                          {s?.semPontos && (
+                            <span className="sem-ganho" title="Tocou 45+ min sem ganhar ponto nenhum. Se houver outra live na fila, ela entra no lugar.">
+                              ⚠ não pontua
+                            </span>
+                          )}
+                          {s?.saldoPontos != null ? (
+                            <span className="pontos" title={`Saldo de pontos do canal, lido às ${new Date(s.saldoEm!).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`}>
+                              <Gift size={12} /> {s.saldoPontos.toLocaleString('pt-BR')}
+                              {s.ganhoPorHora != null && <b className={s.ganhoPorHora > 0 ? 'ganho' : 'sem-ganho'}>{s.ganhoPorHora > 0 ? ` +${s.ganhoPorHora}/h` : ' parado'}</b>}
+                            </span>
+                          ) : (
+                            s?.pontos && (
+                              <span className="pontos" title="Pontos do canal">
+                                <Gift size={12} /> {s.pontos}
+                              </span>
+                            )
+                          )}
+                        </footer>
+                      </section>
+                    )
+                  })}
+                </div>
+              </>
+            )}
+            {naFila.length > 0 && (
+              <>
+                <h3 className="secao-lives">
+                  <i className="ponto-vivo" /> Na fila <span className="t3">· {naFila.length} · no ar, esperando vaga (sem página aberta)</span>
+                </h3>
+                <div className="aguardando">
+                  {naFila.map((l) => {
+                    const s = st[l.id]
+                    return (
+                      <section key={l.id} data-live={l.id} className={`espera ${destaque === l.id ? 'destaque' : ''}`}>
+                        <Avatar l={l} url={s?.avatar} />
+                        <div className="live-nome">
+                          <strong>
+                            <i className={`plat ${l.plataforma}`} /> {l.canal}
+                          </strong>
+                          <small className="num">{s?.semPontos ? '⚠ não pontuou da última vez' : `no ar${s?.aoVivoDesde ? ` há ${noArHa(s.aoVivoDesde)}` : ''}`}</small>
+                          <small className="t3">👁 {duracao(s?.assistidoHojeS ?? 0)} hoje</small>
+                        </div>
+                        <span className="espaco" />
+                        <span className="acoes-ocultas">{acoes(l, false)}</span>
+                      </section>
+                    )
+                  })}
+                </div>
+              </>
+            )}
+            {aguardando.length > 0 && (
+              <>
+                <h3 className="secao-lives">
+                  Aguardando <span className="t3">· {aguardando.length} · sem página aberta, checando a cada {op.minutosEntreChecagens} min</span>
+                </h3>
+                <div className="aguardando">
+                  {aguardando.map((l) => {
+                    const s = st[l.id]
+                    const checando = s?.checando || !s?.fase || s.fase === 'verificando'
+                    return (
+                      <section key={l.id} data-live={l.id} className={`espera ${l.ativa ? '' : 'pausada-pelo-usuario'} ${destaque === l.id ? 'destaque' : ''}`}>
                         <Avatar l={l} url={s?.avatar} />
                         <div className="live-nome">
                           <strong>
                             <i className={`plat ${l.plataforma}`} /> {l.canal}
                             {l.auto && <Sparkles size={11} className="selo-auto" />}
                           </strong>
-                          <small title={s?.titulo}>{s?.titulo ?? (s?.aoVivoDesde ? `no ar há ${noArHa(s.aoVivoDesde)}` : 'ao vivo')}</small>
+                          <small className="num">
+                            {!l.ativa ? 'pausada por você' : checando ? 'verificando…' : `checa em ${contagem(s?.proximaChecagemEm)}`}
+                          </small>
+                          <small className="t3">{s?.vistoAoVivoEm ? `no ar ${haQuanto(s.vistoAoVivoEm)}` : 'nunca visto no ar'}</small>
                         </div>
                         <span className="espaco" />
-                        {acoes(l, true)}
-                      </header>
-                      <div className="video">
-                        <Webview tipo="live" id={l.id} src={urlDaLive(l, op.paginaLeve)} particao={particaoDaLive(l)} />
-                      </div>
-                      <footer className="num">
-                        <span className={`estado e-${e === 'offline' ? 'offline-live' : e}`}>
-                          {ROTULO[e]}
-                          {e === 'tocando' && s?.qualidade ? ` ${s.qualidade}p` : ''}
-                        </span>
-                        {s?.aoVivoDesde && <span title="Tempo de live">⏱ {noArHa(s.aoVivoDesde)}</span>}
-                        {s?.espectadores && (
-                          <span>
-                            <Users size={12} /> {s.espectadores}
-                          </span>
+                        {l.ativa && (
+                          <button className="icone" title="Verificar agora" disabled={checando} onClick={() => void api.checarLiveAgora(l.id)}>
+                            <RotateCw size={15} className={checando ? 'girando' : ''} />
+                          </button>
                         )}
-                        <span title="Quanto tempo o Vigia assistiu hoje">👁 {duracao(s?.assistidoHojeS ?? 0)}</span>
-                        {s?.semPontos && (
-                          <span className="sem-ganho" title="Tocou 45+ min sem ganhar ponto nenhum. Se houver outra live na fila, ela entra no lugar.">
-                            ⚠ não pontua
-                          </span>
-                        )}
-                        {s?.saldoPontos != null ? (
-                          <span className="pontos" title={`Saldo de pontos do canal, lido às ${new Date(s.saldoEm!).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`}>
-                            <Gift size={12} /> {s.saldoPontos.toLocaleString('pt-BR')}
-                            {s.ganhoPorHora != null && <b className={s.ganhoPorHora > 0 ? 'ganho' : 'sem-ganho'}>{s.ganhoPorHora > 0 ? ` +${s.ganhoPorHora}/h` : ' parado'}</b>}
-                          </span>
-                        ) : (
-                          s?.pontos && (
-                            <span className="pontos" title="Pontos do canal">
-                              <Gift size={12} /> {s.pontos}
-                            </span>
-                          )
-                        )}
-                      </footer>
-                    </section>
-                  )
-                })}
-              </div>
-            </>
-          )}
-          {naFila.length > 0 && (
-            <>
-              <h3 className="secao-lives">
-                <i className="ponto-vivo" /> Na fila <span className="t3">· {naFila.length} · no ar, esperando vaga (sem página aberta)</span>
-              </h3>
-              <div className="aguardando">
-                {naFila.map((l) => {
-                  const s = st[l.id]
-                  return (
-                    <section key={l.id} data-live={l.id} className={`espera ${destaque === l.id ? 'destaque' : ''}`}>
-                      <Avatar l={l} url={s?.avatar} />
-                      <div className="live-nome">
-                        <strong>
-                          <i className={`plat ${l.plataforma}`} /> {l.canal}
-                        </strong>
-                        <small className="num">{s?.semPontos ? '⚠ não pontuou da última vez' : `no ar${s?.aoVivoDesde ? ` há ${noArHa(s.aoVivoDesde)}` : ''}`}</small>
-                        <small className="t3">👁 {duracao(s?.assistidoHojeS ?? 0)} hoje</small>
-                      </div>
-                      <span className="espaco" />
-                      <span className="acoes-ocultas">{acoes(l, false)}</span>
-                    </section>
-                  )
-                })}
-              </div>
-            </>
-          )}
-          {aguardando.length > 0 && (
-            <>
-              <h3 className="secao-lives">
-                Aguardando <span className="t3">· {aguardando.length} · sem página aberta, checando a cada {op.minutosEntreChecagens} min</span>
-              </h3>
-              <div className="aguardando">
-                {aguardando.map((l) => {
-                  const s = st[l.id]
-                  const checando = s?.checando || !s?.fase || s.fase === 'verificando'
-                  return (
-                    <section key={l.id} data-live={l.id} className={`espera ${l.ativa ? '' : 'pausada-pelo-usuario'} ${destaque === l.id ? 'destaque' : ''}`}>
-                      <Avatar l={l} url={s?.avatar} />
-                      <div className="live-nome">
-                        <strong>
-                          <i className={`plat ${l.plataforma}`} /> {l.canal}
-                          {l.auto && <Sparkles size={11} className="selo-auto" />}
-                        </strong>
-                        <small className="num">
-                          {!l.ativa ? 'pausada por você' : checando ? 'verificando…' : `checa em ${contagem(s?.proximaChecagemEm)}`}
-                        </small>
-                        <small className="t3">{s?.vistoAoVivoEm ? `no ar ${haQuanto(s.vistoAoVivoEm)}` : 'nunca visto no ar'}</small>
-                      </div>
-                      <span className="espaco" />
-                      {l.ativa && (
-                        <button className="icone" title="Verificar agora" disabled={checando} onClick={() => void api.checarLiveAgora(l.id)}>
-                          <RotateCw size={15} className={checando ? 'girando' : ''} />
-                        </button>
-                      )}
-                      <span className="acoes-ocultas">{acoes(l, false)}</span>
-                    </section>
-                  )
-                })}
-              </div>
-            </>
-          )}
-        </div>
-      )}
+                        <span className="acoes-ocultas">{acoes(l, false)}</span>
+                      </section>
+                    )
+                  })}
+                </div>
+              </>
+            )}
+          </div>
+        )}
       </div>
     </div>
   )

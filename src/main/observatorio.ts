@@ -1,21 +1,32 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { MeuPokemon } from '@shared/types'
+import { liquidoAposTaxa } from '@shared/calculadora'
+import type {
+  AlvoAvaliacao,
+  AvaliacaoMercado,
+  ComparavelMercado,
+  EspecieObservada,
+  MeuPokemon,
+  MoedaMercado,
+  PedidoHistoricoMercado,
+  ResultadoBuscaHistorico,
+  ResumoMoeda,
+} from '@shared/types'
 import { gravarJson, pastaDados } from './store'
 
 export type { MeuPokemon }
 
-// Observatório do mercado: guarda, passivamente, tudo o que as suas contas VEEM no mercado do jogo (vitrine, espécies,
-// favoritos, leilão, histórico de vendas) e os seus próprios pokémons (do "welcome"). Nada é pedido ao servidor:
-// só cresce quando você (ou a conta) abre essas telas. É a base de dados do Agente de compras e da Calculadora.
+// Observatório do mercado: guarda tudo o que as suas contas veem no mercado do jogo (vitrine, espécies,
+// favoritos, leilão, histórico de vendas) e os seus próprios pokémons (do "welcome"). Também suporta
+// consulta sob demanda do histórico (somente leitura, com freio) para a Calculadora.
 
 export interface Anuncio {
   chave: string // origem:id
-  origem: 'anuncio' | 'venda' // anúncio visto à venda / venda concluída (histórico)
+  origem: 'anuncio' | 'venda'
   aba: string
   id: number
   vistoEm: number
-  quando?: number // criado (anúncio) ou vendido (venda)
+  quando?: number
   nome: string
   speciesId?: number
   shiny: boolean
@@ -59,6 +70,13 @@ const num = (v: unknown) =>
       ? Number(v)
       : undefined
 
+const normalizar = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim()
+
 let anuncios: Record<string, Anuncio> | null = null
 let meus: Record<string, MeuPokemon[]> | null = null
 let medias: { em: number; dias: number; itens: unknown } | null = null
@@ -90,28 +108,38 @@ function ficha(f: any) {
   }
 }
 
-/** Mensagem "market" (qualquer aba com linhas). */
-function lerMarket(msg: any) {
-  const aba = String(msg.aba ?? '?')
-  const linhas: any[] = Array.isArray(msg.linhas) ? msg.linhas : Array.isArray(msg.vendas) ? msg.vendas : Array.isArray(msg.itens) ? msg.itens : []
+/** Mensagem "market" ou "market.historicoGlobal". Retorna true quando grava novos registros. */
+function lerMarket(msg: any): boolean {
+  const aba = String(msg.aba ?? (msg.t === 'market.historicoGlobal' ? 'historicoGlobal' : '?'))
+  const linhas: any[] = Array.isArray(msg.linhas)
+    ? msg.linhas
+    : Array.isArray(msg.vendas)
+      ? msg.vendas
+      : Array.isArray(msg.registros)
+        ? msg.registros
+        : Array.isArray(msg.historico)
+          ? msg.historico
+          : Array.isArray(msg.itens)
+            ? msg.itens
+            : []
   if (aba === 'medias') {
     medias = { em: Date.now(), dias: Number(msg.dias) || 7, itens: msg.medias ?? {} }
     sujo = true
-    return
+    return false
   }
-  if (!linhas.length) return
-  // Guarda 1 exemplo cru por aba (para conferir o formato de abas novas, como o histórico de vendas).
+  if (!linhas.length) return false
   exemplos ??= ler<Record<string, unknown>>(arqExemplo(), {})
   if (!exemplos[aba]) {
     exemplos[aba] = linhas[0]
     gravarJson(arqExemplo(), exemplos)
   }
-  const venda = aba.startsWith('historico')
+  const venda = aba.startsWith('historico') || msg.t === 'market.historicoGlobal'
   const agora = Date.now()
+  let salvou = 0
   for (const r of linhas) {
     if (!r || typeof r !== 'object') continue
     const preco = num(r.preco) ?? num(r.valor) ?? num(r.precoUnit)
-    const id = num(r.id) ?? num(r.anuncioId)
+    const id = num(r.id) ?? num(r.anuncioId) ?? num(r.vendaId)
     if (preco === undefined || id === undefined) continue
     const f = ficha(r.ficha ?? r.pokemon ?? r.pk)
     const origem: Anuncio['origem'] = venda || r.estado === 'vendido' || r.comprador ? 'venda' : 'anuncio'
@@ -125,18 +153,18 @@ function lerMarket(msg: any) {
       vistoEm: agora,
       quando: num(r.vendidoEm) ?? num(r.compradoEm) ?? num(r.em) ?? num(r.quando) ?? num(r.criadoEm),
       nome: f.nome ?? String(r.nome ?? r.itemNome ?? (r.itemId ? `item #${r.itemId}` : '?')),
-      speciesId: f.speciesId,
-      shiny: f.shiny ?? false,
+      speciesId: f.speciesId ?? num(r.speciesId),
+      shiny: f.shiny ?? !!r.shiny,
       preco,
       moeda: String(r.moeda ?? 'orb'),
       qtd: num(r.qtd) ?? 1,
-      tipo: String(r.tipo ?? (r.ficha ? 'pokemon' : 'item')),
+      tipo: String(r.tipo ?? (r.ficha || r.pokemon || r.pk || r.speciesId ? 'pokemon' : 'item')),
       estado: r.estado,
       vendedor: r.vendedor,
-      level: f.level,
-      nota: f.nota,
-      quality: f.quality,
-      potencia: f.potencia,
+      level: f.level ?? num(r.level),
+      nota: f.nota ?? num(r.nota),
+      quality: f.quality ?? num(r.quality),
+      potencia: f.potencia ?? num(r.potencia),
       ivTotal: f.ivTotal,
       ivs: f.ivs,
       refinoTotal: f.refinoTotal,
@@ -146,7 +174,9 @@ function lerMarket(msg: any) {
       favoritos: num(r.favoritos),
     }
     sujo = true
+    salvou++
   }
+  return salvou > 0
 }
 
 /** "welcome": a lista completa dos pokémons da conta. */
@@ -178,11 +208,13 @@ function lerWelcome(conta: string, msg: any) {
   gravarJson(arqMeus(), meusPorConta())
 }
 
-export const TIPOS_DO_OBSERVATORIO = new Set(['market', 'welcome'])
+export const TIPOS_DO_OBSERVATORIO = new Set(['market', 'market.historicoGlobal', 'welcome'])
 
-export function observar(conta: string, msg: any) {
-  if (msg?.t === 'market') lerMarket(msg)
-  else if (msg?.t === 'welcome') lerWelcome(conta, msg)
+/** Processa mensagens relevantes; retorna true se entrou dado novo de mercado. */
+export function observar(conta: string, msg: any): boolean {
+  if (msg?.t === 'market' || msg?.t === 'market.historicoGlobal') return lerMarket(msg)
+  if (msg?.t === 'welcome') lerWelcome(conta, msg)
+  return false
 }
 
 /** A cada minuto. */
@@ -201,3 +233,199 @@ export function salvarObservatorio() {
 export const observados = () => Object.values(todos())
 export const meusPokemons = () => Object.values(meusPorConta()).flat()
 export const mediasDeItens = () => medias
+
+// ------------------------------------------------------------------ Consulta automática do histórico via WebSocket
+
+const CACHE_BUSCA_MS = 5 * 60_000
+const FREIO_GLOBAL_MS = 2500
+const ultimasBuscas = new Map<string, number>()
+let ultimoEnvioGlobal = 0
+
+export interface ContaWsDisponivel {
+  nome: string
+  enviarWs: (payload: Record<string, unknown>) => Promise<boolean>
+}
+
+export async function solicitarHistoricoMercado(
+  alvo: PedidoHistoricoMercado,
+  contasOk: ContaWsDisponivel[],
+): Promise<ResultadoBuscaHistorico> {
+  const chave = `${alvo.speciesId ?? normalizar(alvo.nome ?? '')}:${alvo.shiny ? 1 : 0}`
+  const agora = Date.now()
+
+  if (!alvo.forcar) {
+    const ultima = ultimasBuscas.get(chave) ?? 0
+    if (agora - ultima < CACHE_BUSCA_MS) {
+      return { ok: true, status: 'cache', mensagem: 'Histórico consultado recentemente (cache de 5 min).' }
+    }
+    if (agora - ultimoEnvioGlobal < FREIO_GLOBAL_MS) {
+      return { ok: true, status: 'cache', mensagem: 'Aguardando intervalo entre consultas automáticas.' }
+    }
+  }
+
+  if (!contasOk.length) {
+    return {
+      ok: false,
+      status: 'sem-conta',
+      mensagem: 'Nenhuma conta conectada ao jogo para buscar o histórico automaticamente.',
+    }
+  }
+
+  const filtro: Record<string, unknown> = { aba: 'historicoGlobal', pagina: 1 }
+  if (alvo.speciesId != null) filtro.speciesId = alvo.speciesId
+  if (alvo.nome) filtro.busca = alvo.nome.trim()
+  if (alvo.shiny != null) filtro.shiny = !!alvo.shiny
+
+  for (const c of contasOk) {
+    const ok = await c.enviarWs({ t: 'market', ...filtro })
+    if (ok) {
+      ultimasBuscas.set(chave, agora)
+      ultimoEnvioGlobal = agora
+      return {
+        ok: true,
+        status: 'enviado',
+        conta: c.nome,
+        mensagem: `Histórico solicitado via ${c.nome}. Os preços atualizam sozinhos assim que o servidor responder.`,
+      }
+    }
+  }
+
+  return {
+    ok: false,
+    status: 'sem-ws',
+    mensagem: 'Recarregue uma conta do jogo uma vez para ativar a leitura automática do histórico.',
+  }
+}
+
+// ------------------------------------------------------------------ Calculadora de preços
+
+const moedaDe = (m?: string): MoedaMercado => (m === 'orb' ? 'orb' : 'gold')
+
+function quantilPonderado(itens: { v: number; w: number }[], p: number): number | undefined {
+  if (!itens.length) return undefined
+  const ord = [...itens].sort((a, b) => a.v - b.v)
+  const totalW = ord.reduce((s, x) => s + x.w, 0)
+  if (totalW <= 0) return Math.round(ord[Math.floor(ord.length / 2)].v)
+  let acc = 0
+  for (const x of ord) {
+    acc += x.w
+    if (acc / totalW >= p) return Math.round(x.v)
+  }
+  return Math.round(ord[ord.length - 1].v)
+}
+
+/** Lista de espécies de Pokémon já vistas no mercado (para autocomplete da Calculadora). */
+export function especiesObservadas(): EspecieObservada[] {
+  const mapa = new Map<string, EspecieObservada>()
+  for (const a of observados()) {
+    if (a.tipo !== 'pokemon' || !a.nome || a.nome === '?') continue
+    const k = normalizar(a.nome)
+    const atual = mapa.get(k) ?? { nome: a.nome, speciesId: a.speciesId, vendas: 0, anuncios: 0 }
+    if (!atual.speciesId && a.speciesId) atual.speciesId = a.speciesId
+    if (a.origem === 'venda') atual.vendas++
+    else atual.anuncios++
+    mapa.set(k, atual)
+  }
+  return [...mapa.values()].sort((a, b) => b.vendas - a.vendas || b.anuncios - a.anuncios || a.nome.localeCompare(b.nome))
+}
+
+/** Calcula média de vendas e faixa de preços sugeridos (Vender rápido / Justo / Esperar) em Gemas e Ouro. */
+export function avaliarPrecoMercado(alvo: AlvoAvaliacao): AvaliacaoMercado {
+  const alvoNome = alvo.nome ? normalizar(alvo.nome) : ''
+  const agora = Date.now()
+  const limiteAnuncio = agora - 7 * 86_400_000
+  const limiteVenda = agora - DIAS * 86_400_000
+
+  const daEspecie = observados().filter((a) => {
+    if (a.tipo !== 'pokemon' || a.shiny !== !!alvo.shiny) return false
+    const t = a.quando ?? a.vistoEm
+    if (a.origem === 'venda' && t < limiteVenda) return false
+    if (a.origem === 'anuncio' && a.vistoEm < limiteAnuncio) return false
+    if (alvo.speciesId && a.speciesId) return a.speciesId === alvo.speciesId
+    return alvoNome ? normalizar(a.nome) === alvoNome : false
+  })
+
+  const montar = (moeda: MoedaMercado): ResumoMoeda => {
+    const lista = daEspecie.filter((a) => moedaDe(a.moeda) === moeda)
+    const vendas = lista.filter((a) => a.origem === 'venda')
+    const anunciosLista = lista.filter((a) => a.origem === 'anuncio')
+
+    const pontuar = (a: Anuncio) => {
+      let dist = 0
+      if (alvo.quality != null && a.quality != null) dist += Math.abs(alvo.quality - a.quality) * 6
+      if (alvo.potencia != null && a.potencia != null) dist += Math.abs(alvo.potencia - a.potencia) * 1.3
+      if (alvo.nota != null && a.nota != null) dist += Math.abs(alvo.nota - a.nota) * 0.7
+      if (alvo.level != null && a.level != null) dist += Math.min(2, Math.abs(alvo.level - a.level) / Math.max(200, alvo.level * 0.5))
+      if (alvo.ivTotal != null && a.ivTotal != null) dist += Math.abs(alvo.ivTotal - a.ivTotal) / 45
+      if (alvo.refinoTotal != null && a.refinoTotal != null) dist += Math.abs(alvo.refinoTotal - a.refinoTotal) * 0.15
+      if (alvo.tmAoe != null && a.tmAoe != null && alvo.tmAoe !== a.tmAoe) dist += 0.4
+
+      const dias = Math.max(0, (agora - (a.quando ?? a.vistoEm)) / 86_400_000)
+      const pesoTempo = Math.exp(-dias / 14)
+      const pesoOrigem = a.origem === 'venda' ? 2.5 : 0.7
+      const similaridade = 1 / (1 + dist)
+      return { v: a.preco / Math.max(1, a.qtd), w: similaridade * pesoTempo * pesoOrigem, similaridade, a }
+    }
+
+    const baseUsada: ResumoMoeda['baseUsada'] = vendas.length >= 2 ? 'vendas' : lista.length > 0 ? 'misto' : 'nenhuma'
+    const baseCalc = baseUsada === 'vendas' ? vendas : lista
+    const ponderados = baseCalc.map(pontuar)
+
+    const precosVenda = vendas.map((v) => v.preco / Math.max(1, v.qtd)).sort((a, b) => a - b)
+    const precosAnuncio = anunciosLista.map((v) => v.preco / Math.max(1, v.qtd)).sort((a, b) => a - b)
+
+    const sugeridoRapido = quantilPonderado(ponderados, 0.25)
+    const sugeridoJusto = quantilPonderado(ponderados, 0.5)
+    const sugeridoEsperar = quantilPonderado(ponderados, 0.75)
+
+    const confianca: ResumoMoeda['confianca'] =
+      vendas.length >= 6 ? 'alta' : vendas.length >= 2 || lista.length >= 5 ? 'media' : lista.length >= 1 ? 'baixa' : 'sem-dados'
+
+    const comparaveis: ComparavelMercado[] = lista
+      .map(pontuar)
+      .sort((x, y) => Number(y.a.origem === 'venda') - Number(x.a.origem === 'venda') || y.similaridade - x.similaridade)
+      .slice(0, 15)
+      .map(({ a, v, similaridade }) => ({
+        origem: a.origem,
+        preco: Math.round(v),
+        moeda,
+        nivel: a.level,
+        nota: a.nota,
+        quality: a.quality,
+        potencia: a.potencia,
+        ivTotal: a.ivTotal,
+        refinoTotal: a.refinoTotal,
+        tmElemental: a.tmElemental,
+        tmAoe: a.tmAoe,
+        quando: a.quando ?? a.vistoEm,
+        similaridade: Math.round(similaridade * 100),
+      }))
+
+    return {
+      moeda,
+      vendasN: vendas.length,
+      anunciosN: anunciosLista.length,
+      mediaVendas: precosVenda.length ? Math.round(precosVenda.reduce((s, x) => s + x, 0) / precosVenda.length) : undefined,
+      medianaVendas: precosVenda.length ? Math.round(precosVenda[Math.floor(precosVenda.length / 2)]) : undefined,
+      minVenda: precosVenda[0] != null ? Math.round(precosVenda[0]) : undefined,
+      maxVenda: precosVenda.length ? Math.round(precosVenda[precosVenda.length - 1]) : undefined,
+      mediaAnuncios: precosAnuncio.length ? Math.round(precosAnuncio.reduce((s, x) => s + x, 0) / precosAnuncio.length) : undefined,
+      minAnuncio: precosAnuncio[0] != null ? Math.round(precosAnuncio[0]) : undefined,
+      sugeridoRapido,
+      sugeridoJusto,
+      sugeridoEsperar,
+      liquidoRapido: sugeridoRapido != null ? liquidoAposTaxa(sugeridoRapido, moeda) : undefined,
+      liquidoJusto: sugeridoJusto != null ? liquidoAposTaxa(sugeridoJusto, moeda) : undefined,
+      liquidoEsperar: sugeridoEsperar != null ? liquidoAposTaxa(sugeridoEsperar, moeda) : undefined,
+      baseUsada,
+      confianca,
+      comparaveis,
+    }
+  }
+
+  return {
+    orb: montar('orb'),
+    gold: montar('gold'),
+    totalObservado: observados().filter((a) => a.tipo === 'pokemon').length,
+  }
+}

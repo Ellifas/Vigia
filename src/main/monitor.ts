@@ -1,4 +1,6 @@
-import { app, net, shell, type WebContents } from 'electron'
+import { app, net, session, shell, type WebContents } from 'electron'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { Config, Conta, Plataforma, EstadoConta, EstadoLive, Evento, Live, StatusConta, StatusLive } from '@shared/types'
 import { amostrador } from './amostras'
 import { TIPOS_LIDOS } from './leitor'
@@ -11,9 +13,50 @@ import { canalDoLink } from '@shared/lives'
 export const deveRepassar = (t: string, dados: string) =>
   TIPOS_LIDOS.has(t) || TIPOS_DO_OBSERVATORIO.has(t) || TIPOS_DO_PVP.has(t) || dados.includes('"oficiais"')
 
-// Monitores das abas. Do JOGO, tudo é SOMENTE LEITURA: o protocolo de depuração do Chromium (o mesmo das
-// DevTools) observa a rede. Nunca enviamos mensagens ao jogo nem mexemos na página dele, exceto recarregar
-// a aba quando ela cai ou trava.
+// Script leve injetado só no domínio pokeidle.io antes da página carregar: guarda referência ao WebSocket
+// aberto pelo jogo para permitir consultas somente-leitura (como market.historicoGlobal na Calculadora).
+const HOOK_WS_CODE = `(() => {
+  if (window.__vigiaWsHooked) return;
+  window.__vigiaWsHooked = true;
+  const OrigWS = window.WebSocket;
+  window.__vigiaWsList = [];
+  function WrappedWS(url, protocols) {
+    const ws = protocols !== undefined ? new OrigWS(url, protocols) : new OrigWS(url);
+    try {
+      window.__vigiaWsList.push(ws);
+      ws.addEventListener('close', () => {
+        window.__vigiaWsList = window.__vigiaWsList.filter((x) => x !== ws);
+      });
+    } catch {}
+    return ws;
+  }
+  WrappedWS.prototype = OrigWS.prototype;
+  try { Object.setPrototypeOf(WrappedWS, OrigWS); } catch {}
+  for (const k of ['CONNECTING', 'OPEN', 'CLOSING', 'CLOSED']) WrappedWS[k] = OrigWS[k];
+  window.WebSocket = WrappedWS;
+})()`
+
+const particoesComHookWs = new Set<string>()
+let arqHookWs: string | null = null
+
+/** Registra o preload que mantém a referência do WebSocket do jogo na partição da conta. */
+export function registrarHookWsConta(contaId: string) {
+  const particao = `persist:conta-${contaId}`
+  if (particoesComHookWs.has(particao)) return
+  particoesComHookWs.add(particao)
+  try {
+    if (!arqHookWs) {
+      arqHookWs = join(app.getPath('userData'), 'vigia-ws-hook.js')
+      writeFileSync(
+        arqHookWs,
+        `if (/(^|\\.)pokeidle\\.io$/i.test(location.hostname)) {\n  require('electron').webFrame.executeJavaScript(${JSON.stringify(HOOK_WS_CODE)})\n}\n`,
+      )
+    }
+    session.fromPartition(particao).registerPreloadScript({ type: 'frame', filePath: arqHookWs })
+  } catch {
+    /* fallback via CDP Page.addScriptToEvaluateOnNewDocument no anexar() */
+  }
+}
 
 // Pop-ups: login (Discord/Google/Twitch/Kick) abre numa janela que usa a MESMA sessão da aba;
 // qualquer outro link https vai para o navegador padrão; o resto é bloqueado.
@@ -78,7 +121,7 @@ export class MonitorConta {
   constructor(
     public conta: Conta,
     private g: Ganchos,
-  ) {}
+  ) { }
 
   anexar(wc: WebContents) {
     if (this.wc === wc) return
@@ -127,6 +170,8 @@ export class MonitorConta {
           try {
             wc.debugger.attach('1.3')
             void wc.debugger.sendCommand('Network.enable', { maxPostDataSize: 0 })
+            void wc.debugger.sendCommand('Page.enable').catch(() => { })
+            void wc.debugger.sendCommand('Page.addScriptToEvaluateOnNewDocument', { source: HOOK_WS_CODE }).catch(() => { })
           } catch {
             /* tenta na próxima navegação */
           }
@@ -134,6 +179,8 @@ export class MonitorConta {
       }, 5000)
     })
     void wc.debugger.sendCommand('Network.enable', { maxPostDataSize: 0 })
+    void wc.debugger.sendCommand('Page.enable').catch(() => { })
+    void wc.debugger.sendCommand('Page.addScriptToEvaluateOnNewDocument', { source: HOOK_WS_CODE }).catch(() => { })
   }
 
   desanexar() {
@@ -149,6 +196,28 @@ export class MonitorConta {
 
   atualizarConta(c: Conta) {
     this.conta = c
+  }
+
+  /** Envia um pacote JSON somente-leitura (ex.: market.historicoGlobal) pelo WebSocket já aberto da conta. */
+  async enviarWs(payload: Record<string, unknown>): Promise<boolean> {
+    const wc = this.wc
+    if (!wc || wc.isDestroyed()) return false
+    const msg = JSON.stringify(payload)
+    try {
+      const ok = await wc.executeJavaScript(
+        `(() => {
+          const list = Array.isArray(window.__vigiaWsList) ? window.__vigiaWsList : [];
+          const ws = list.find((s) => s && s.readyState === 1 && /pokeidle/i.test(String(s.url || ''))) || list.find((s) => s && s.readyState === 1);
+          if (!ws) return false;
+          ws.send(${JSON.stringify(msg)});
+          return true;
+        })()`,
+        false,
+      )
+      return ok === true
+    } catch {
+      return false
+    }
   }
 
   // ------------------------------------------------------------------ rede (CDP)
@@ -449,8 +518,8 @@ export class MonitorLive {
     wc.on('did-finish-load', () => {
       this.tentativas = 0
     })
-    wc.on('dom-ready', () => void wc.insertCSS(CSS_SO_VIDEO).catch(() => {}))
-    void wc.insertCSS(CSS_SO_VIDEO).catch(() => {})
+    wc.on('dom-ready', () => void wc.insertCSS(CSS_SO_VIDEO).catch(() => { }))
+    void wc.insertCSS(CSS_SO_VIDEO).catch(() => { })
     wc.on('render-process-gone', () => setTimeout(() => !wc.isDestroyed() && wc.reload(), 10_000))
     wc.on('destroyed', () => {
       if (this.wc !== wc) return
