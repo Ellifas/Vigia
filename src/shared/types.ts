@@ -760,4 +760,6 @@ export interface ApiVigia {
   checarLiveAgora(id: string): Promise<void>
   abrirChatDaLive(id: string): Promise<void> // página completa do canal (chat, pontos) numa janela
   importarDoIdleDeck(): Promise<{ plataforma: Plataforma; canal: string }[]> // clicou num streamer dentro do jogo
+  aoConfirmarFechar(cb: () => void): () => void
+  responderFechar(acao: 'bandeja' | 'sair' | 'cancelar', naoMostrarMais: boolean): Promise<void>
 }

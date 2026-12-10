@@ -9,7 +9,7 @@ import { Webview } from '../Webview'
 // então lá nada muda; em janela menor o jogo diminui por igual.
 const JOGO_MINIMO = { largura: 880, altura: 440 }
 
-type LayoutContas = 'grade' | 'principal' | 'foco'
+type LayoutContas = 'grade' | 'principal' | 'foco' | 'oculto'
 
 export const ROTULO_ESTADO: Record<EstadoConta, string> = {
   parada: 'Parada',
@@ -77,7 +77,7 @@ export function Contas(props: { cfg: Config; geral: StatusGeral; salvar: (c: Con
   const ativas = props.cfg.contas.filter((c) => c.ativa)
   const [layout, setLayout] = useState<LayoutContas>(() => {
     const salvo = localStorage.getItem('vigia.layout')
-    return salvo === 'principal' || salvo === 'foco' || salvo === 'grade' ? salvo : 'principal'
+    return salvo === 'principal' || salvo === 'foco' || salvo === 'grade' || salvo === 'oculto' ? salvo : 'principal'
   })
   const [principal, setPrincipal] = useState<string | null>(null)
   const [aoVivo, setAoVivo] = useState<string | null>(null) // no modo desempenho: conta mostrada ao vivo
@@ -104,7 +104,7 @@ export function Contas(props: { cfg: Config; geral: StatusGeral; salvar: (c: Con
   const idPrincipal = ativas.some((c) => c.id === principal) ? principal! : ativas[0]?.id
   const contaEmEvidencia = ativas.find((c) => c.id === idPrincipal) ?? ativas[0]
 
-  // Coloca a conta em evidência, ativa o "ao vivo" nela e sai da grade se necessário.
+  // Coloca a conta em evidência, ativa o "ao vivo" nela e vai para o modo Principal (ou o modo pedido).
   const focarConta = useCallback(
     (id: string, modoAlvo?: LayoutContas) => {
       setPrincipal(id)
@@ -113,7 +113,7 @@ export function Contas(props: { cfg: Config; geral: StatusGeral; salvar: (c: Con
       if (modoAlvo) {
         localStorage.setItem('vigia.layout', modoAlvo)
         setLayout(modoAlvo)
-      } else if (layout === 'grade') {
+      } else if (layout === 'grade' || layout === 'oculto') {
         localStorage.setItem('vigia.layout', 'principal')
         setLayout('principal')
       }
@@ -152,7 +152,7 @@ export function Contas(props: { cfg: Config; geral: StatusGeral; salvar: (c: Con
 
   const ids = ativas.map((c) => c.id).join(',')
   useEffect(() => {
-    if (!desempenho || !props.naTela) return
+    if (!desempenho || !props.naTela || layout === 'oculto') return
     let vivo = true
     const rodada = async () => {
       if (ocupado.current) return
@@ -304,7 +304,7 @@ export function Contas(props: { cfg: Config; geral: StatusGeral; salvar: (c: Con
       <div className="barra">
         <span className="titulo-barra">Contas</span>
 
-        {/* Modos de visualização: Grade / Principal / Foco */}
+        {/* Modos de visualização: Grade / Principal / Foco / Ocultar */}
         <div className="segmentos">
           <button className={layout === 'grade' ? 'ativo' : ''} onClick={() => mudarLayout('grade')} title="Ver todas as contas em grade">
             <LayoutGrid size={13} /> Grade
@@ -315,13 +315,16 @@ export function Contas(props: { cfg: Config; geral: StatusGeral; salvar: (c: Con
           <button className={layout === 'foco' ? 'ativo' : ''} onClick={() => mudarLayout('foco')} title="1 conta ocupando a tela inteira (as outras seguem rodando)">
             <Square size={13} /> Foco
           </button>
+          <button className={layout === 'oculto' ? 'ativo' : ''} onClick={() => mudarLayout('oculto')} title="Esconde todas as telas (as contas seguem rodando sem consumir GPU)">
+            <EyeOff size={13} /> Ocultar
+          </button>
         </div>
 
         {/* Abas rápidas das contas (Alt+1..4) */}
         <div className="contas-abas" role="tablist" aria-label="Alternar conta em evidência">
           {ativas.map((c, idx) => {
             const st = props.geral.contas[c.id]?.estado ?? 'parada'
-            const ativa = layout !== 'grade' && c.id === idPrincipal
+            const ativa = (layout === 'principal' || layout === 'foco') && c.id === idPrincipal
             return (
               <button
                 key={c.id}
@@ -426,24 +429,50 @@ export function Contas(props: { cfg: Config; geral: StatusGeral; salvar: (c: Con
       </div>
 
       <div className={`deck deck-${layout} n${ativas.length}`}>
+        {layout === 'oculto' && (
+          <div className="contas-ocultas-aviso">
+            <EyeOff size={34} strokeWidth={1.5} />
+            <h2>Telas ocultas</h2>
+            <p>
+              Suas {ativas.length} {ativas.length === 1 ? 'conta continua' : 'contas continuam'} rodando normalmente em segundo plano, sem desenhar o jogo na tela.
+            </p>
+            <div className="contas-ocultas-lista">
+              {ativas.map((c, idx) => (
+                <button key={c.id} className="fantasma" onClick={() => focarConta(c.id, 'principal')}>
+                  <span className={`conta-ponto e-${props.geral.contas[c.id]?.estado ?? 'parada'}`} />
+                  <b>{c.nome}</b>
+                  <Selo s={props.geral.contas[c.id]} />
+                  <kbd style={{ marginLeft: 4 }}>Alt+{idx + 1}</kbd>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         {ativas.map((c) => {
           const s = props.geral.contas[c.id]
           const ehPrincipal = (layout === 'principal' || layout === 'foco') && c.id === idPrincipal
           const ehMiniatura = layout === 'principal' && !ehPrincipal
-          const ocultaNoFoco = layout === 'foco' && !ehPrincipal
+          const oculta = layout === 'oculto' || (layout === 'foco' && !ehPrincipal)
           const vivo = !desempenho || (!props.segundoPlano && aoVivo === c.id)
           const pr = prints[c.id]
           const problema = s?.estado && !['ok', 'carregando', 'parada'].includes(s.estado)
           return (
             <section
               key={c.id}
-              className={`tile ${ehPrincipal ? 'principal' : ''} ${ehMiniatura ? 'miniatura' : ''} ${ocultaNoFoco ? 'oculta-foco' : ''} ${problema ? 'problema' : ''} ${desempenho ? 'desempenho' : ''} ${vivo ? 'ao-vivo' : ''} ${piscando === c.id ? 'piscando' : ''}`}
+              className={`tile ${ehPrincipal ? 'principal' : ''} ${ehMiniatura ? 'miniatura' : ''} ${oculta ? 'oculta-foco' : ''} ${problema ? 'problema' : ''} ${desempenho ? 'desempenho' : ''} ${vivo ? 'ao-vivo' : ''} ${piscando === c.id ? 'piscando' : ''}`}
             >
               <header
-                className={ehMiniatura ? 'clicavel' : ''}
-                onClick={ehMiniatura ? () => focarConta(c.id) : undefined}
-                onDoubleClick={() => focarConta(c.id, layout === 'foco' ? 'principal' : 'foco')}
-                title={ehMiniatura ? 'Clique para colocar em evidência' : 'Duplo clique para alternar tela cheia (Foco)'}
+                className={ehMiniatura || layout === 'grade' ? 'clicavel' : ''}
+                onClick={ehMiniatura ? () => focarConta(c.id, 'principal') : undefined}
+                onDoubleClick={() => focarConta(c.id, 'principal')}
+                title={
+                  ehMiniatura
+                    ? 'Clique para colocar em evidência no modo Principal'
+                    : layout === 'grade'
+                      ? 'Duplo clique para abrir no modo Principal com esta conta em foco'
+                      : 'Duplo clique para manter em evidência no modo Principal'
+                }
               >
                 <strong>{c.nome}</strong>
                 <Selo s={s} />
@@ -469,7 +498,7 @@ export function Contas(props: { cfg: Config; geral: StatusGeral; salvar: (c: Con
                     title="Colocar em evidência"
                     onClick={(e) => {
                       e.stopPropagation()
-                      focarConta(c.id)
+                      focarConta(c.id, 'principal')
                     }}
                   >
                     <Maximize2 size={16} />
@@ -495,11 +524,22 @@ export function Contas(props: { cfg: Config; geral: StatusGeral; salvar: (c: Con
                         className="print"
                         src={pr.url}
                         alt=""
-                        onClick={() => (ehMiniatura ? focarConta(c.id) : setAoVivo(c.id))}
-                        title={ehMiniatura ? 'Clique para colocar em evidência ao vivo' : 'Clique para ver ao vivo'}
+                        onClick={() => (ehMiniatura ? focarConta(c.id, 'principal') : setAoVivo(c.id))}
+                        onDoubleClick={() => focarConta(c.id, 'principal')}
+                        title={
+                          layout === 'grade'
+                            ? 'Clique para ver ao vivo · Duplo clique para abrir em Principal'
+                            : ehMiniatura
+                              ? 'Clique para colocar em evidência ao vivo'
+                              : 'Clique para ver ao vivo'
+                        }
                       />
                     ) : (
-                      <div className="print-vazio" onClick={ehMiniatura ? () => focarConta(c.id) : undefined}>
+                      <div
+                        className="print-vazio"
+                        onClick={ehMiniatura ? () => focarConta(c.id, 'principal') : undefined}
+                        onDoubleClick={() => focarConta(c.id, 'principal')}
+                      >
                         Tirando o primeiro print…
                       </div>
                     )}

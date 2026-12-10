@@ -2481,3 +2481,127 @@ input.numero {
 .tile header.clicavel {
   cursor: pointer;
 }
+
+/* ---------- modal de confirmação (fechar para bandeja) ---------- */
+.modal-fundo {
+  position: fixed;
+  inset: 0;
+  z-index: 999;
+  background: rgba(12, 12, 14, 0.72);
+  backdrop-filter: blur(4px);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+
+.modal-caixa {
+  width: 100%;
+  max-width: 460px;
+  background: var(--s1);
+  border: 1px solid var(--linha);
+  border-radius: 12px;
+  padding: 20px 22px 18px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.5);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.modal-topo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.modal-topo .marca {
+  width: 32px;
+  height: 32px;
+  margin: 0;
+}
+
+.modal-topo h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.modal-texto {
+  margin: 0;
+  color: var(--t2);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.modal-texto b {
+  color: var(--t1);
+}
+
+.modal-acoes {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.modal-acoes .primario {
+  flex: 1;
+}
+
+.modal-sair:hover:not(:disabled) {
+  background: var(--erro-suave);
+  border-color: var(--erro);
+  color: #e57c87;
+}
+
+.modal-rodape {
+  margin-top: 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--linha);
+  display: flex;
+  align-items: center;
+}
+
+/* ---------- modo Ocultar em Contas ---------- */
+.deck-oculto {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.contas-ocultas-aviso {
+  position: relative;
+  z-index: 2;
+  text-align: center;
+  color: var(--t2);
+  max-width: 560px;
+  padding: 28px 32px;
+  background: var(--s1);
+  border: 1px solid var(--linha);
+  border-radius: var(--raio);
+}
+
+.contas-ocultas-aviso svg {
+  color: var(--t3);
+  margin-bottom: 8px;
+}
+
+.contas-ocultas-aviso h2 {
+  color: var(--t1);
+  margin-bottom: 6px;
+}
+
+.contas-ocultas-lista {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.contas-ocultas-lista kbd {
+  font: 10.5px/1 monospace;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: var(--s2);
+  color: var(--t3);
+}

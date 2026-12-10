@@ -236,34 +236,7 @@ function criarJanela() {
     }
     if (confirmandoFechar || !janela || janela.isDestroyed()) return
     confirmandoFechar = true
-    void dialog
-      .showMessageBox(janela, {
-        type: 'info',
-        title: 'Vigia continua rodando',
-        message: 'O Vigia não foi fechado de verdade',
-        detail:
-          'Ao clicar no X, a janela é minimizada para a bandeja do sistema (ícone da pokébola perto do relógio) e suas contas continuam rodando.\n\nPara encerrar tudo, clique com o botão direito no ícone da bandeja e escolha "Sair" — ou use "Sair de verdade" abaixo.',
-        buttons: ['Continuar na bandeja', 'Sair de verdade', 'Cancelar'],
-        defaultId: 0,
-        cancelId: 2,
-        checkboxLabel: 'Nunca mais mostrar este aviso',
-        checkboxChecked: false,
-      })
-      .then(({ response, checkboxChecked }) => {
-        if (response === 2) return
-        if (checkboxChecked && cfg.monitor.avisarAoMinimizarBandeja) {
-          aplicarConfig({ ...cfg, monitor: { ...cfg.monitor, avisarAoMinimizarBandeja: false } })
-        }
-        if (response === 1) {
-          saindo = true
-          app.quit()
-        } else if (janela && !janela.isDestroyed()) {
-          janela.hide()
-        }
-      })
-      .finally(() => {
-        confirmandoFechar = false
-      })
+    enviar('confirmar-fechar', null)
   })
 
   const avisarVisivel = () => enviar('janela-visivel', !!janela && janela.isVisible() && !janela.isMinimized())
@@ -308,16 +281,16 @@ function montarMenuBandeja() {
     a.fase === 'desligado' || a.fase === 'codigo'
       ? []
       : [
-          { type: 'separator' },
-          a.fase === 'pronta'
-            ? { label: `Reiniciar e atualizar para a ${a.nova}`, click: () => instalarAgora() }
-            : {
-                label:
-                  a.fase === 'baixando' ? `Baixando a versão ${a.nova}… ${a.progresso ?? 0}%` : a.fase === 'procurando' ? 'Procurando atualização…' : `Versão ${a.versao}${a.fase === 'em-dia' ? ' (em dia)' : a.fase === 'erro' ? ' (não consegui procurar)' : ''} · procurar agora`,
-                enabled: a.fase !== 'baixando' && a.fase !== 'procurando',
-                click: () => procurarAtualizacao(),
-              },
-        ]
+        { type: 'separator' },
+        a.fase === 'pronta'
+          ? { label: `Reiniciar e atualizar para a ${a.nova}`, click: () => instalarAgora() }
+          : {
+            label:
+              a.fase === 'baixando' ? `Baixando a versão ${a.nova}… ${a.progresso ?? 0}%` : a.fase === 'procurando' ? 'Procurando atualização…' : `Versão ${a.versao}${a.fase === 'em-dia' ? ' (em dia)' : a.fase === 'erro' ? ' (não consegui procurar)' : ''} · procurar agora`,
+            enabled: a.fase !== 'baixando' && a.fase !== 'procurando',
+            click: () => procurarAtualizacao(),
+          },
+      ]
   bandeja.setContextMenu(
     Menu.buildFromTemplate([
       { label: 'Abrir Vigia', click: () => janela?.show() },
@@ -408,6 +381,19 @@ function registrarIpc() {
       twitch: c.twitch || twitchTocando,
       kick: c.kick || kickTocando,
     }))
+  })
+  ipcMain.handle('janela:responderFechar', (_e, acao: 'bandeja' | 'sair' | 'cancelar', naoMostrarMais: boolean) => {
+    confirmandoFechar = false
+    if (acao === 'cancelar') return
+    if (naoMostrarMais && cfg.monitor.avisarAoMinimizarBandeja) {
+      aplicarConfig({ ...cfg, monitor: { ...cfg.monitor, avisarAoMinimizarBandeja: false } })
+    }
+    if (acao === 'sair') {
+      saindo = true
+      app.quit()
+    } else if (janela && !janela.isDestroyed()) {
+      janela.hide()
+    }
   })
   ipcMain.handle('atualizacao:procurar', () => procurarAtualizacao())
   ipcMain.handle('atualizacao:instalar', () => instalarAgora())

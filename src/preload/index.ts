@@ -55,6 +55,8 @@ const api: ApiVigia & { aoSom: (cb: () => void) => () => void } = {
   abrirChatDaLive: (id) => ipcRenderer.invoke('live:chat', id),
   importarDoIdleDeck: () => ipcRenderer.invoke('lives:idledeck'),
   aoSom: ouvir('tocar-som'),
+  aoConfirmarFechar: ouvir('confirmar-fechar'),
+  responderFechar: (acao, naoMostrarMais) => ipcRenderer.invoke('janela:responderFechar', acao, naoMostrarMais),
 }
 
 contextBridge.exposeInMainWorld('vigia', api)
