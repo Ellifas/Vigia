@@ -39,9 +39,12 @@ export function iniciarCapturaConsole() {
   let dentro = false
   const encaminhar = (tag: string, args: unknown[]) => {
     if (dentro) return
+    const texto = format(...args)
+    // Anúncio/iframe barrado pelo enxuto: é o bloqueio funcionando, não erro (e cada linha tinha KBs de URL).
+    if (texto.includes('ERR_BLOCKED_BY_CLIENT')) return
     dentro = true
     try {
-      anotar(`[${tag}] ${format(...args)}`)
+      anotar(`[${tag}] ${texto.length > 600 ? texto.slice(0, 600) + '…' : texto}`)
     } finally {
       dentro = false
     }
