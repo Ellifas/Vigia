@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { Camera, Compass, Eye, EyeOff, Flame, Gamepad2, Maximize2, Minimize2, RotateCw, X, Zap } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Camera, Compass, Eye, EyeOff, Flame, Gamepad2, LayoutGrid, Maximize2, Minimize2, PanelRight, RotateCw, Square, X, Zap } from 'lucide-react'
 import { distribuirIvTotal } from '@shared/calculadora'
 import type { Config, EstadoConta, HuntLinha, HuntOpcoes, StatsSeis, StatusConta, StatusGeral } from '@shared/types'
 import { api, atras } from '../api'
@@ -8,6 +8,8 @@ import { Webview } from '../Webview'
 // Tamanho em que o jogo é desenhado antes de encolher: numa tela cheia (1920 px, grade 2x2) cada quadro já tem isso,
 // então lá nada muda; em janela menor o jogo diminui por igual.
 const JOGO_MINIMO = { largura: 880, altura: 440 }
+
+type LayoutContas = 'grade' | 'principal' | 'foco'
 
 export const ROTULO_ESTADO: Record<EstadoConta, string> = {
   parada: 'Parada',
@@ -73,7 +75,10 @@ interface SugestaoHuntRapida {
 
 export function Contas(props: { cfg: Config; geral: StatusGeral; salvar: (c: Config) => void; naTela: boolean; segundoPlano: boolean; irConfig: () => void }) {
   const ativas = props.cfg.contas.filter((c) => c.ativa)
-  const [layout, setLayout] = useState<'grade' | 'principal'>('grade')
+  const [layout, setLayout] = useState<LayoutContas>(() => {
+    const salvo = localStorage.getItem('vigia.layout')
+    return salvo === 'principal' || salvo === 'foco' || salvo === 'grade' ? salvo : 'principal'
+  })
   const [principal, setPrincipal] = useState<string | null>(null)
   const [aoVivo, setAoVivo] = useState<string | null>(null) // no modo desempenho: conta mostrada ao vivo
   const [piscando, setPiscando] = useState<string | null>(null)
@@ -81,7 +86,6 @@ export function Contas(props: { cfg: Config; geral: StatusGeral; salvar: (c: Con
   const [, forcar] = useState(0)
 
   // Atalho de Melhor Hunt na barra superior
-  const [contaHuntId, setContaHuntId] = useState<string>('')
   const [buscandoHunt, setBuscandoHunt] = useState<'xp' | 'outland' | null>(null)
   const [sugestaoHunt, setSugestaoHunt] = useState<SugestaoHuntRapida | null>(null)
 
@@ -91,8 +95,46 @@ export function Contas(props: { cfg: Config; geral: StatusGeral; salvar: (c: Con
     localStorage.setItem('vigia.encaixe', encaixe ? 'nao' : 'sim')
     setEncaixe(!encaixe)
   }
-  const idPrincipal = ativas.some((c) => c.id === principal) ? principal : ativas[0]?.id
-  const contaHuntAlvo = ativas.find((c) => c.id === contaHuntId) ?? ativas[0]
+
+  const mudarLayout = (novo: LayoutContas) => {
+    localStorage.setItem('vigia.layout', novo)
+    setLayout(novo)
+  }
+
+  const idPrincipal = ativas.some((c) => c.id === principal) ? principal! : ativas[0]?.id
+  const contaEmEvidencia = ativas.find((c) => c.id === idPrincipal) ?? ativas[0]
+
+  // Coloca a conta em evidência, ativa o "ao vivo" nela e sai da grade se necessário.
+  const focarConta = useCallback(
+    (id: string, modoAlvo?: LayoutContas) => {
+      setPrincipal(id)
+      setAoVivo(id)
+      setSugestaoHunt(null)
+      if (modoAlvo) {
+        localStorage.setItem('vigia.layout', modoAlvo)
+        setLayout(modoAlvo)
+      } else if (layout === 'grade') {
+        localStorage.setItem('vigia.layout', 'principal')
+        setLayout('principal')
+      }
+    },
+    [layout],
+  )
+
+  // Atalhos Alt+1 .. Alt+4 para alternar contas rapidamente.
+  useEffect(() => {
+    if (!props.naTela) return
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.shiftKey) return
+      const idx = Number(e.key) - 1
+      if (idx >= 0 && idx < ativas.length) {
+        e.preventDefault()
+        focarConta(ativas[idx].id)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [props.naTela, ativas, focarConta])
 
   // Com o Vigia em segundo plano (você em outro programa), as contas viram print mesmo com o modo desempenho desligado.
   // No modo jogo (CS2 etc. aberto) também: o PC fica para o seu jogo.
@@ -100,7 +142,6 @@ export function Contas(props: { cfg: Config; geral: StatusGeral; salvar: (c: Con
   const ocupado = useRef(false)
 
   // "Pisca" a aba (visível por baixo do print por ~350 ms), tira o print e esconde de novo.
-  // Medido: ~370 ms e ~20 KB por print; com 1 print a cada 20 s o custo é praticamente zero.
   const capturar = async (id: string) => {
     setPiscando(id)
     await espera(350)
@@ -118,18 +159,20 @@ export function Contas(props: { cfg: Config; geral: StatusGeral; salvar: (c: Con
       ocupado.current = true
       for (const id of ids.split(',').filter(Boolean)) {
         if (!vivo) break
+        // No modo Foco, não precisa tirar print das contas escondidas.
+        if (layout === 'foco' && id !== idPrincipal) continue
         if (id !== aoVivo || props.segundoPlano) await capturar(id)
         await espera(150)
       }
       ocupado.current = false
     }
-    void rodada() // ao voltar para a tela, atualiza na hora
+    void rodada()
     const t = setInterval(rodada, Math.max(5, props.cfg.desempenho.segundosEntrePrints) * 1000)
     return () => {
       vivo = false
       clearInterval(t)
     }
-  }, [desempenho, props.naTela, props.segundoPlano, ids, aoVivo, props.cfg.desempenho.segundosEntrePrints])
+  }, [desempenho, props.naTela, props.segundoPlano, ids, aoVivo, layout, idPrincipal, props.cfg.desempenho.segundosEntrePrints])
 
   // Atualiza o "há Xs" dos prints.
   useEffect(() => {
@@ -138,22 +181,22 @@ export function Contas(props: { cfg: Config; geral: StatusGeral; salvar: (c: Con
   }, [])
 
   const buscarMelhorHunt = async (modo: 'xp' | 'outland') => {
-    if (!contaHuntAlvo || buscandoHunt) return
+    if (!contaEmEvidencia || buscandoHunt) return
     setBuscandoHunt(modo)
     try {
       const [meus, contasEst] = await Promise.all([api.obterMeusPokemons(), api.huntContas()])
-      const est = contasEst.find((c) => c.conta === contaHuntAlvo.nome)
-      const pksConta = meus.filter((p) => p.conta === contaHuntAlvo.nome)
+      const est = contasEst.find((c) => c.conta === contaEmEvidencia.nome)
+      const pksConta = meus.filter((p) => p.conta === contaEmEvidencia.nome)
       const pk =
         (est?.pokemonAtivoId ? pksConta.find((p) => p.id === est.pokemonAtivoId) : undefined) ??
         [...pksConta].sort((a, b) => (b.poder ?? 0) - (a.poder ?? 0))[0]
 
       if (!pk || !pk.speciesId) {
         setSugestaoHunt({
-          conta: contaHuntAlvo.nome,
+          conta: contaEmEvidencia.nome,
           modo,
           pkNome: '',
-          erro: `Ainda não li os Pokémon de ${contaHuntAlvo.nome} (recarregue a conta uma vez).`,
+          erro: `Ainda não li os Pokémon de ${contaEmEvidencia.nome} (recarregue a conta uma vez).`,
         })
         return
       }
@@ -206,7 +249,7 @@ export function Contas(props: { cfg: Config; geral: StatusGeral; salvar: (c: Con
 
       if (res.erro || !res.melhor) {
         setSugestaoHunt({
-          conta: contaHuntAlvo.nome,
+          conta: contaEmEvidencia.nome,
           modo,
           pkNome: pk.nome,
           erro: res.erro || (modo === 'outland' ? 'Nenhuma Outland segura liberada.' : 'Nenhuma hunt segura encontrada.'),
@@ -221,7 +264,7 @@ export function Contas(props: { cfg: Config; geral: StatusGeral; salvar: (c: Con
           : null
 
       setSugestaoHunt({
-        conta: contaHuntAlvo.nome,
+        conta: contaEmEvidencia.nome,
         modo,
         pkNome: pk.nome,
         hunt: res.melhor,
@@ -229,7 +272,7 @@ export function Contas(props: { cfg: Config; geral: StatusGeral; salvar: (c: Con
       })
     } catch (e: any) {
       setSugestaoHunt({
-        conta: contaHuntAlvo.nome,
+        conta: contaEmEvidencia.nome,
         modo,
         pkNome: '',
         erro: String(e?.message ?? e),
@@ -260,66 +303,61 @@ export function Contas(props: { cfg: Config; geral: StatusGeral; salvar: (c: Con
     <div className="contas" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
       <div className="barra">
         <span className="titulo-barra">Contas</span>
+
+        {/* Modos de visualização: Grade / Principal / Foco */}
         <div className="segmentos">
-          <button className={layout === 'grade' ? 'ativo' : ''} onClick={() => setLayout('grade')}>
-            Grade
+          <button className={layout === 'grade' ? 'ativo' : ''} onClick={() => mudarLayout('grade')} title="Ver todas as contas em grade">
+            <LayoutGrid size={13} /> Grade
           </button>
-          <button className={layout === 'principal' ? 'ativo' : ''} onClick={() => setLayout('principal')}>
-            Principal<span className="rotulo-longo"> + miniaturas</span>
+          <button className={layout === 'principal' ? 'ativo' : ''} onClick={() => mudarLayout('principal')} title="1 conta grande + miniaturas na lateral">
+            <PanelRight size={13} /> Principal
+          </button>
+          <button className={layout === 'foco' ? 'ativo' : ''} onClick={() => mudarLayout('foco')} title="1 conta ocupando a tela inteira (as outras seguem rodando)">
+            <Square size={13} /> Foco
           </button>
         </div>
-        <label className="chave" title="O jogo continua rodando normalmente; só deixa de ser desenhado. Você vê um print atualizado a cada poucos segundos.">
-          <input type="checkbox" checked={props.cfg.desempenho.ativo} onChange={alternarDesempenho} />
-          <i />
-          <span>
-            <b>
-              <Zap size={13} style={{ verticalAlign: -2 }} /> Modo desempenho
-            </b>
-          </span>
-        </label>
-        <label className="chave" title="Em janela pequena, o jogo diminui inteiro para caber no quadro (como se ele estivesse numa tela de ~900 px), em vez de cortar e mostrar barras de rolagem.">
-          <input type="checkbox" checked={encaixe} onChange={alternarEncaixe} />
-          <i />
-          <span>
-            <b>
-              <Minimize2 size={13} style={{ verticalAlign: -2 }} /> Encaixar
-            </b>
-          </span>
-        </label>
 
-        {/* Atalho de Melhor Hunt / Outland para o Pokémon em campo da conta selecionada */}
+        {/* Abas rápidas das contas (Alt+1..4) */}
+        <div className="contas-abas" role="tablist" aria-label="Alternar conta em evidência">
+          {ativas.map((c, idx) => {
+            const st = props.geral.contas[c.id]?.estado ?? 'parada'
+            const ativa = layout !== 'grade' && c.id === idPrincipal
+            return (
+              <button
+                key={c.id}
+                role="tab"
+                aria-selected={ativa}
+                className={`conta-aba ${ativa ? 'ativa' : ''}`}
+                onClick={() => focarConta(c.id)}
+                title={`Colocar ${c.nome} em evidência (Alt+${idx + 1})`}
+              >
+                <span className={`conta-ponto e-${st}`} />
+                <kbd>{idx + 1}</kbd>
+                <span>{c.nome}</span>
+              </button>
+            )
+          })}
+        </div>
+
+        {/* Atalho de Melhor Hunt / Outland para a conta em evidência */}
         <div className="contas-hunt-atalho">
-          <select
-            value={contaHuntAlvo?.id ?? ''}
-            onChange={(e) => {
-              setContaHuntId(e.target.value)
-              setSugestaoHunt(null)
-            }}
-            title="Conta usada para calcular a melhor hunt do Pokémon em campo"
-          >
-            {ativas.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.nome}
-              </option>
-            ))}
-          </select>
           <button
             className="fantasma"
             disabled={!!buscandoHunt}
             onClick={() => void buscarMelhorHunt('xp')}
-            title="Calcula a melhor hunt segura de XP/h para o Pokémon em campo desta conta"
+            title={`Melhor hunt segura de XP/h para ${contaEmEvidencia?.nome ?? 'a conta'}`}
           >
             <Compass size={13} className={buscandoHunt === 'xp' ? 'girando' : ''} />
-            Melhor XP/h
+            XP/h
           </button>
           <button
             className="fantasma"
             disabled={!!buscandoHunt}
             onClick={() => void buscarMelhorHunt('outland')}
-            title="Calcula a Outland segura com mais abates/h para o Pokémon em campo desta conta"
+            title={`Outland segura com mais abates/h para ${contaEmEvidencia?.nome ?? 'a conta'}`}
           >
             <Flame size={13} className={buscandoHunt === 'outland' ? 'girando' : ''} />
-            Melhor Outland
+            Outland
           </button>
         </div>
 
@@ -356,16 +394,27 @@ export function Contas(props: { cfg: Config; geral: StatusGeral; salvar: (c: Con
           </span>
         )}
 
-        {!sugestaoHunt &&
-          (props.geral.modoJogo ? (
-            <span className="dica">Modo jogo ({props.geral.modoJogo} aberto): contas no print, lives pausadas · as contas seguem farmando</span>
-          ) : props.segundoPlano ? (
-            <span className="dica">Vigia em segundo plano: contas pausadas no print · volte aqui para ver ao vivo</span>
-          ) : (
-            desempenho && <span className="dica">print a cada {props.cfg.desempenho.segundosEntrePrints}s · clique num print para ver ao vivo</span>
-          ))}
-
         <span className="espaco" />
+
+        <label className="chave" title="O jogo continua rodando normalmente; só deixa de ser desenhado. Você vê um print atualizado a cada poucos segundos.">
+          <input type="checkbox" checked={props.cfg.desempenho.ativo} onChange={alternarDesempenho} />
+          <i />
+          <span>
+            <b>
+              <Zap size={13} style={{ verticalAlign: -2 }} /> Desempenho
+            </b>
+          </span>
+        </label>
+        <label className="chave" title="Em janela pequena, o jogo diminui inteiro para caber no quadro, em vez de cortar.">
+          <input type="checkbox" checked={encaixe} onChange={alternarEncaixe} />
+          <i />
+          <span>
+            <b>
+              <Minimize2 size={13} style={{ verticalAlign: -2 }} /> Encaixar
+            </b>
+          </span>
+        </label>
+
         <span className="uso num">
           <span>
             <b>{(props.geral.memoriaTotalMB / 1024).toFixed(1)} GB</b> RAM
@@ -375,36 +424,65 @@ export function Contas(props: { cfg: Config; geral: StatusGeral; salvar: (c: Con
           </span>
         </span>
       </div>
+
       <div className={`deck deck-${layout} n${ativas.length}`}>
         {ativas.map((c) => {
           const s = props.geral.contas[c.id]
-          const ehPrincipal = layout === 'principal' && c.id === idPrincipal
+          const ehPrincipal = (layout === 'principal' || layout === 'foco') && c.id === idPrincipal
+          const ehMiniatura = layout === 'principal' && !ehPrincipal
+          const ocultaNoFoco = layout === 'foco' && !ehPrincipal
           const vivo = !desempenho || (!props.segundoPlano && aoVivo === c.id)
           const pr = prints[c.id]
           const problema = s?.estado && !['ok', 'carregando', 'parada'].includes(s.estado)
           return (
             <section
               key={c.id}
-              className={`tile ${ehPrincipal ? 'principal' : ''} ${problema ? 'problema' : ''} ${desempenho ? 'desempenho' : ''} ${vivo ? 'ao-vivo' : ''} ${piscando === c.id ? 'piscando' : ''}`}
+              className={`tile ${ehPrincipal ? 'principal' : ''} ${ehMiniatura ? 'miniatura' : ''} ${ocultaNoFoco ? 'oculta-foco' : ''} ${problema ? 'problema' : ''} ${desempenho ? 'desempenho' : ''} ${vivo ? 'ao-vivo' : ''} ${piscando === c.id ? 'piscando' : ''}`}
             >
-              <header>
+              <header
+                className={ehMiniatura ? 'clicavel' : ''}
+                onClick={ehMiniatura ? () => focarConta(c.id) : undefined}
+                onDoubleClick={() => focarConta(c.id, layout === 'foco' ? 'principal' : 'foco')}
+                title={ehMiniatura ? 'Clique para colocar em evidência' : 'Duplo clique para alternar tela cheia (Foco)'}
+              >
                 <strong>{c.nome}</strong>
                 <Selo s={s} />
                 <span className="info" title="Última mensagem do servidor do jogo">
                   {s?.ultimoFrameEm ? atras(s.ultimoFrameEm) : ''}
                 </span>
                 <span className="espaco" />
-                {desempenho && (
-                  <button className={`icone ${vivo ? 'ligado' : ''}`} title={vivo ? 'Voltar para o print (poupa recursos)' : 'Ver ao vivo'} onClick={() => setAoVivo(vivo ? null : c.id)}>
+                {desempenho && !ehMiniatura && (
+                  <button
+                    className={`icone ${vivo ? 'ligado' : ''}`}
+                    title={vivo ? 'Voltar para o print (poupa recursos)' : 'Ver ao vivo'}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      setAoVivo(vivo ? null : c.id)
+                    }}
+                  >
                     {vivo ? <EyeOff size={16} /> : <Eye size={16} />}
                   </button>
                 )}
-                {layout === 'principal' && !ehPrincipal && (
-                  <button className="icone" title="Ampliar" onClick={() => setPrincipal(c.id)}>
+                {!ehPrincipal && (
+                  <button
+                    className="icone"
+                    title="Colocar em evidência"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      focarConta(c.id)
+                    }}
+                  >
                     <Maximize2 size={16} />
                   </button>
                 )}
-                <button className="icone" title="Recarregar" onClick={() => void api.recarregarConta(c.id)}>
+                <button
+                  className="icone"
+                  title="Recarregar"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    void api.recarregarConta(c.id)
+                  }}
+                >
                   <RotateCw size={16} />
                 </button>
               </header>
@@ -413,9 +491,17 @@ export function Contas(props: { cfg: Config; geral: StatusGeral; salvar: (c: Con
                 {desempenho && !vivo && (
                   <>
                     {pr ? (
-                      <img className="print" src={pr.url} alt="" onClick={() => setAoVivo(c.id)} title="Clique para ver ao vivo" />
+                      <img
+                        className="print"
+                        src={pr.url}
+                        alt=""
+                        onClick={() => (ehMiniatura ? focarConta(c.id) : setAoVivo(c.id))}
+                        title={ehMiniatura ? 'Clique para colocar em evidência ao vivo' : 'Clique para ver ao vivo'}
+                      />
                     ) : (
-                      <div className="print-vazio">Tirando o primeiro print…</div>
+                      <div className="print-vazio" onClick={ehMiniatura ? () => focarConta(c.id) : undefined}>
+                        Tirando o primeiro print…
+                      </div>
                     )}
                     {pr && (
                       <span className="selo-print num">

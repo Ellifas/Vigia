@@ -497,7 +497,7 @@ export interface CalcResultadoComparacao {
 
 // ---- Motor de Melhor Hunt (pokepocketferramentas + estado das contas) ----
 
-export type HuntObjetivo = 'xp' | 'xpTreinador' | 'coins' | 'cap' | 'shiny' | 'ovo'
+export type HuntObjetivo = 'xp' | 'xpTreinador' | 'coins' | 'kph' | 'cap' | 'shiny' | 'ovo'
 
 export interface EstadoContaHunt {
   conta: string
