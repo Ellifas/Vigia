@@ -164,20 +164,16 @@ export default function App() {
             <header className="modal-topo">
               <Marca />
               <div>
-                <h2 id="modal-fechar-titulo">O Vigia não foi fechado de verdade</h2>
+                <h2 id="modal-fechar-titulo">Minimizar para a bandeja?</h2>
                 <small>Suas contas continuam rodando em segundo plano</small>
               </div>
-              <span className="espaco" />
-              <button className="icone" title="Cancelar" onClick={() => responderFechar('cancelar')}>
-                <X size={16} />
-              </button>
             </header>
 
             <p className="modal-texto">
-              Ao clicar no <b>X</b>, a janela é minimizada para a bandeja do sistema (ícone da pokébola perto do relógio) e suas contas continuam farmando normalmente.
+              O Vigia fica oculto na bandeja do sistema (perto do relógio) para manter o farm ativo sem ocupar espaço na tela.
             </p>
             <p className="modal-texto">
-              Para encerrar tudo, clique com o botão direito no ícone da bandeja e escolha <b>Sair</b> — ou use <b>Sair de verdade</b> abaixo.
+              Para encerrar tudo, escolha <b>Sair de verdade</b> abaixo ou clique com o botão direito no ícone da bandeja e selecione <b>Sair</b>.
             </p>
 
             <div className="modal-acoes">
@@ -186,9 +182,6 @@ export default function App() {
               </button>
               <button className="fantasma modal-sair" onClick={() => responderFechar('sair')}>
                 <LogOut size={15} /> Sair de verdade
-              </button>
-              <button className="fantasma" onClick={() => responderFechar('cancelar')}>
-                Cancelar
               </button>
             </div>
 

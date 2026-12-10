@@ -198,6 +198,7 @@ function criarJanela() {
     minWidth: 640,
     minHeight: 480,
     title: 'Vigia',
+    icon: join(app.getAppPath(), 'build/icon.png'),
     show: false,
     backgroundColor: '#1b1b1e',
     autoHideMenuBar: true,

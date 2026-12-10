@@ -14,10 +14,10 @@ module.exports = {
   productName: 'Vigia',
   // Mesma pasta de dados de quem já usa pelo código (%APPDATA%\Vigia): contas, lives e histórico continuam.
   directories: { output: process.env.VIGIA_PACOTE || 'dist' },
-  files: [`${saida}/**`, 'package.json'],
+  files: [`${saida}/**`, 'build/icon.png', 'package.json'],
   extraMetadata: { main: `${saida}/main/index.js` },
   asar: true,
-  win: { target: [{ target: 'nsis', arch: ['x64'] }] },
+  win: { icon: 'build/icon.png', target: [{ target: 'nsis', arch: ['x64'] }] },
   nsis: {
     oneClick: true, // instala com um clique, sem perguntas
     perMachine: false, // só para o usuário: não pede administrador

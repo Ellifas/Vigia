@@ -2496,15 +2496,15 @@ input.numero {
 
 .modal-caixa {
   width: 100%;
-  max-width: 460px;
+  max-width: 440px;
   background: var(--s1);
   border: 1px solid var(--linha);
   border-radius: 12px;
-  padding: 20px 22px 18px;
+  padding: 22px 24px 20px;
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.5);
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
 }
 
 .modal-topo {
@@ -2514,13 +2514,14 @@ input.numero {
 }
 
 .modal-topo .marca {
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   margin: 0;
+  flex: none;
 }
 
 .modal-topo h2 {
-  margin: 0;
+  margin: 0 0 2px;
   font-size: 16px;
 }
 
@@ -2528,7 +2529,7 @@ input.numero {
   margin: 0;
   color: var(--t2);
   font-size: 13.5px;
-  line-height: 1.5;
+  line-height: 1.55;
 }
 
 .modal-texto b {
@@ -2536,14 +2537,15 @@ input.numero {
 }
 
 .modal-acoes {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-top: 6px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 4px;
 }
 
-.modal-acoes .primario {
-  flex: 1;
+.modal-acoes button {
+  justify-content: center;
+  padding: 10px 14px;
 }
 
 .modal-sair:hover:not(:disabled) {
@@ -2553,8 +2555,8 @@ input.numero {
 }
 
 .modal-rodape {
-  margin-top: 4px;
-  padding-top: 12px;
+  margin-top: 2px;
+  padding-top: 14px;
   border-top: 1px solid var(--linha);
   display: flex;
   align-items: center;
