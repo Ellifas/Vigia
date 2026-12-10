@@ -2282,3 +2282,67 @@ input.numero {
     padding: 8px 0;
   }
 }
+
+/* Versão e atualização: rodapé da barra lateral e cartão dos Ajustes */
+.menu button.selo-versao {
+  gap: 2px;
+  width: 58px;
+  margin-top: 6px;
+  padding: 4px 0;
+  border: 1px solid var(--linha);
+  border-radius: var(--raio-p);
+  color: var(--t3);
+  font-size: 10.5px;
+}
+.menu button.selo-versao small {
+  font-size: 10px;
+}
+.menu button.selo-versao.baixando {
+  color: var(--info);
+  border-color: var(--info);
+}
+.menu button.selo-versao.novo {
+  padding: 6px 0;
+  border-color: var(--destaque);
+  background: var(--destaque);
+  color: #fff;
+  font-weight: 600;
+  animation: pulso 2s ease-in-out infinite;
+}
+.menu button.selo-versao.novo:hover {
+  background: var(--erro);
+  color: #fff;
+}
+.cartao-atualizacao.destaque {
+  border-color: var(--destaque);
+  background: linear-gradient(0deg, var(--destaque-suave), var(--destaque-suave)), var(--s1);
+}
+.linha-atualizacao {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.linha-atualizacao .dica {
+  margin-bottom: 0;
+}
+.linha-atualizacao > button {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.barra-progresso {
+  width: min(420px, 100%);
+  height: 5px;
+  margin-top: 8px;
+  border-radius: 3px;
+  background: var(--s3);
+  overflow: hidden;
+}
+.barra-progresso i {
+  display: block;
+  height: 100%;
+  background: var(--info);
+  transition: width 0.4s;
+}

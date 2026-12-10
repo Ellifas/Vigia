@@ -11,6 +11,7 @@ import { Mercado } from './paginas/Mercado'
 import { Calculadora } from './paginas/Calculadora'
 import { Hunts } from './paginas/Hunts'
 import { Agente } from './paginas/Agente'
+import { SeloVersao } from './Atualizacao'
 
 type Pagina = 'contas' | 'lives' | 'pvp' | 'mercado' | 'calculadora' | 'hunts' | 'agente' | 'painel' | 'config'
 
@@ -110,6 +111,7 @@ export default function App() {
           <br />
           {Math.round(geral.cpuTotal)}% CPU
         </div>
+        <SeloVersao a={geral.atualizacao} irAjustes={() => setPagina('config')} />
       </nav>
       <main className="conteudo">
         <div className={`camada ${pagina === 'contas' ? 'frente' : ''} ${contasNaTela ? '' : 'oculta'}`}>
@@ -128,7 +130,7 @@ export default function App() {
             {pagina === 'calculadora' && <Calculadora />}
             {pagina === 'hunts' && <Hunts />}
             {pagina === 'painel' && <Painel cfg={cfg} geral={geral} eventos={eventos} />}
-            {pagina === 'config' && <Configuracoes cfg={cfg} salvar={salvar} />}
+            {pagina === 'config' && <Configuracoes cfg={cfg} salvar={salvar} atualizacao={geral.atualizacao} />}
           </div>
         )}
       </main>

@@ -305,7 +305,7 @@ function montarMenuBandeja() {
   if (!bandeja) return
   const a = estadoAtualizacao
   const itensAtualizacao: Electron.MenuItemConstructorOptions[] =
-    a.fase === 'desligado'
+    a.fase === 'desligado' || a.fase === 'codigo'
       ? []
       : [
           { type: 'separator' },
@@ -313,7 +313,7 @@ function montarMenuBandeja() {
             ? { label: `Reiniciar e atualizar para a ${a.nova}`, click: () => instalarAgora() }
             : {
                 label:
-                  a.fase === 'baixando' ? `Baixando a versão ${a.nova}…` : a.fase === 'procurando' ? 'Procurando atualização…' : `Versão ${a.versao}${a.fase === 'em-dia' ? ' (em dia)' : a.fase === 'erro' ? ' (não consegui procurar)' : ''} · procurar agora`,
+                  a.fase === 'baixando' ? `Baixando a versão ${a.nova}… ${a.progresso ?? 0}%` : a.fase === 'procurando' ? 'Procurando atualização…' : `Versão ${a.versao}${a.fase === 'em-dia' ? ' (em dia)' : a.fase === 'erro' ? ' (não consegui procurar)' : ''} · procurar agora`,
                 enabled: a.fase !== 'baixando' && a.fase !== 'procurando',
                 click: () => procurarAtualizacao(),
               },
@@ -409,6 +409,8 @@ function registrarIpc() {
       kick: c.kick || kickTocando,
     }))
   })
+  ipcMain.handle('atualizacao:procurar', () => procurarAtualizacao())
+  ipcMain.handle('atualizacao:instalar', () => instalarAgora())
   ipcMain.handle('alerta:testar', async () => {
     limparAntiSpam()
     const r = await alertar(cfg, { titulo: 'Vigia: teste de alerta', texto: 'Se você está lendo isso, os alertas estão funcionando.', chave: 'teste' }, () =>
@@ -449,6 +451,7 @@ function emitirStatus() {
     tiposDeMensagem: amostrador.total,
     oficiais,
     modoJogo: modoJogo.jogo,
+    atualizacao: { ...estadoAtualizacao },
   }
   for (const [id, m] of contas) st.contas[id] = m.status() as StatusConta
   for (const [id, l] of lives) st.lives[id] = statusDaLive(l)
@@ -659,7 +662,10 @@ app.whenReady().then(() => {
   iniciarAtualizador({
     avisar: (titulo, texto) => ganchos.alerta(titulo, texto, 'atualizacao'),
     jogando: () => !!modoJogo.jogo,
-    mudou: () => montarMenuBandeja(),
+    mudou: () => {
+      montarMenuBandeja()
+      emitirStatus()
+    },
   })
   for (const ev of ['suspend', 'resume', 'lock-screen', 'unlock-screen', 'on-ac', 'on-battery', 'shutdown'] as const)
     powerMonitor.on(ev as any, () => anotar(`Windows: ${ev}`))
