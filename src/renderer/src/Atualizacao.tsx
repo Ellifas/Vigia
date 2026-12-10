@@ -20,7 +20,7 @@ export function textoAtualizacao(a: EstadoAtualizacao): string {
     case 'pronta':
       return `Versão ${a.nova} baixada. Reinicia sozinho para instalar${a.instalaEm ? ` por volta das ${hora(a.instalaEm)}` : ''} (espera você sair do jogo se o modo jogo estiver ligado). As contas voltam em seguida.`
     case 'erro':
-      return `Não consegui procurar atualização${a.erro?.includes('404') ? ' (ainda não há versão publicada no GitHub)' : ''}. Tento de novo em 4 h.`
+      return `Não consegui procurar atualização${/404|No published versions/i.test(a.erro ?? '') ? ' (ainda não há versão publicada no GitHub)' : ''}. Tento de novo em 4 h.`
   }
 }
 

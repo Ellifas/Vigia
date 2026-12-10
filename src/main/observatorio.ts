@@ -228,12 +228,13 @@ function lerWelcome(conta: string, msg: any) {
               ? 'comum'
               : undefined
     const equipe = Array.isArray(eu.equipe) ? eu.equipe : Array.isArray(eu.team) ? eu.team : []
+    // O jogo manda o pokémon em uso como eu.activeId. Sem ele, não chuta o primeiro da lista (costuma ser o inicial).
     const ativoId =
+      num(eu.activeId) ??
       num(eu.activePokemonId) ??
       num(eu.pokemonAtivoId) ??
       num(eu.ativoId) ??
-      num(equipe[0]?.id ?? equipe[0]) ??
-      meusPorConta()[conta]?.[0]?.id
+      num(equipe[0]?.id ?? equipe[0])
     const huntRaw = eu.huntSlug ?? eu.hunt?.slug ?? (typeof eu.hunt === 'string' ? eu.hunt : undefined) ?? eu.mapa ?? eu.area
     contasHuntMapa()[conta] = {
       conta,
@@ -261,10 +262,25 @@ function lerWelcome(conta: string, msg: any) {
 
 export const TIPOS_DO_OBSERVATORIO = new Set(['market', 'market.historicoGlobal', 'welcome'])
 
+/** "estado" chega o tempo todo e é grande: só interessa quando traz a troca do pokémon em uso. */
+export const estadoComTrocaDePokemon = (t: string, dados: string) => t === 'estado' && dados.includes('"activeId"')
+
+/** Trocou o pokémon em uso depois do login: a aba Hunts acompanha. */
+function lerTrocaDePokemon(conta: string, msg: any) {
+  const e = msg?.estado
+  const id = num(e?.activeId) ?? num(e?.eu?.activeId)
+  const atual = contasHuntMapa()[conta]
+  if (!id || !atual || atual.pokemonAtivoId === id) return
+  atual.pokemonAtivoId = id
+  atual.atualizadoEm = Date.now()
+  gravarJson(arqContasHunt(), contasHuntMapa())
+}
+
 /** Processa mensagens relevantes; retorna true se entrou dado novo de mercado. */
 export function observar(conta: string, msg: any): boolean {
   if (msg?.t === 'market' || msg?.t === 'market.historicoGlobal') return lerMarket(msg)
   if (msg?.t === 'welcome') lerWelcome(conta, msg)
+  if (msg?.t === 'estado') lerTrocaDePokemon(conta, msg)
   return false
 }
 
