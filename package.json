@@ -10,7 +10,7 @@
     "build": "electron-vite build",
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "pacote": "electron-vite build && electron-builder --config electron-builder.config.cjs --publish never",
+    "pacote": "electron-vite build && electron-builder --config electron-builder.config.cjs --publish never && node build/copiar-instalador.cjs",
     "publicar": "electron-vite build && electron-builder --config electron-builder.config.cjs --publish always"
   },
   "devDependencies": {

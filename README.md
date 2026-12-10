@@ -17,7 +17,7 @@ O instalador não é assinado: o Windows pode mostrar "O Windows protegeu o comp
 
 - Dois cliques em `Vigia.vbs` (compila em segundo plano e abre sem janela de CMD), ou
 - `npm run dev` (desenvolvimento, com recarga automática da interface)
-- `npm run pacote`: gera o instalador em `dist/` sem publicar.
+- `npm run pacote`: gera o instalador e deixa uma cópia como **`Instalar Vigia.exe`** na pasta principal do projeto (não vai para o git).
 
 ### Publicar uma versão
 
