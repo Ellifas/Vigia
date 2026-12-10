@@ -176,9 +176,7 @@ async function lerServidorAoVivo(): Promise<HuntServidorEstado | null> {
 async function baixarJsonHunt(nome: string, forcar: boolean, opcional = false): Promise<any> {
     const destino = join(dirHunt(), nome)
     const existe = existsSync(destino)
-    const idadeMs = existe ? Date.now() - (readFileSync(destino) && 0) : Infinity
-    const precisa = forcar || !existe
-    if (precisa) {
+    if (forcar || !existe) {
         try {
             const txt = await baixarTexto(`${BASE_HUNT_DADOS}${nome}`, 20_000)
             writeFileSync(destino, txt, 'utf8')
@@ -190,7 +188,6 @@ async function baixarJsonHunt(nome: string, forcar: boolean, opcional = false): 
             }
         }
     }
-    void idadeMs
     return existe ? JSON.parse(readFileSync(destino, 'utf8')) : null
 }
 
@@ -480,6 +477,8 @@ function valorPorObjetivo(l: HuntLinha, obj: HuntObjetivo): number {
             return l.xpTreinadorH
         case 'coins':
             return l.coinsLiqH
+        case 'kph':
+            return l.kph
         case 'cap':
             return l.capturasH
         case 'shiny':

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { Camera, Eye, EyeOff, Gamepad2, Maximize2, Minimize2, RotateCw, Zap } from 'lucide-react'
-import type { Config, EstadoConta, StatusConta, StatusGeral } from '@shared/types'
+import { Camera, Compass, Eye, EyeOff, Flame, Gamepad2, Maximize2, Minimize2, RotateCw, X, Zap } from 'lucide-react'
+import { distribuirIvTotal } from '@shared/calculadora'
+import type { Config, EstadoConta, HuntLinha, HuntOpcoes, StatsSeis, StatusConta, StatusGeral } from '@shared/types'
 import { api, atras } from '../api'
 import { Webview } from '../Webview'
 
@@ -30,10 +31,44 @@ export function Selo({ s }: { s?: StatusConta }) {
 }
 
 const espera = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const fmtCurto = (n?: number | null) =>
+  n == null || !Number.isFinite(n)
+    ? '—'
+    : Math.abs(n) < 10_000
+      ? Math.round(n).toLocaleString('pt-BR')
+      : new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumSignificantDigits: 3 }).format(n)
+
+function extrairIvs(raw?: Record<string, number>): StatsSeis | null {
+  if (!raw) return null
+  const ler = (...chaves: string[]) => {
+    for (const k of chaves) {
+      const v = raw[k]
+      if (typeof v === 'number' && Number.isFinite(v)) return v
+    }
+    return undefined
+  }
+  const hp = ler('hp', 'HP')
+  const atk = ler('atk', 'attack', 'Atk', 'ATK')
+  const def = ler('def', 'defense', 'Def', 'DEF')
+  const spAtk = ler('spAtk', 'spa', 'spatk', 'SpAtk', 'sp_atk')
+  const spDef = ler('spDef', 'spd', 'spdef', 'SpDef', 'sp_def')
+  const speed = ler('speed', 'spe', 'Speed', 'SPE')
+  if ([hp, atk, def, spAtk, spDef, speed].every((v) => v === undefined)) return null
+  return { hp: hp ?? 1, atk: atk ?? 1, def: def ?? 1, spAtk: spAtk ?? 1, spDef: spDef ?? 1, speed: speed ?? 1 }
+}
 
 interface Print {
   url: string
   em: number
+}
+
+interface SugestaoHuntRapida {
+  conta: string
+  modo: 'xp' | 'outland'
+  pkNome: string
+  hunt?: HuntLinha
+  ganhoPct?: number | null
+  erro?: string
 }
 
 export function Contas(props: { cfg: Config; geral: StatusGeral; salvar: (c: Config) => void; naTela: boolean; segundoPlano: boolean; irConfig: () => void }) {
@@ -44,6 +79,12 @@ export function Contas(props: { cfg: Config; geral: StatusGeral; salvar: (c: Con
   const [piscando, setPiscando] = useState<string | null>(null)
   const [prints, setPrints] = useState<Record<string, Print>>({})
   const [, forcar] = useState(0)
+
+  // Atalho de Melhor Hunt na barra superior
+  const [contaHuntId, setContaHuntId] = useState<string>('')
+  const [buscandoHunt, setBuscandoHunt] = useState<'xp' | 'outland' | null>(null)
+  const [sugestaoHunt, setSugestaoHunt] = useState<SugestaoHuntRapida | null>(null)
+
   // Encolher o jogo para caber no quadro (padrão: ligado). Fica salvo só neste PC.
   const [encaixe, setEncaixe] = useState(() => localStorage.getItem('vigia.encaixe') !== 'nao')
   const alternarEncaixe = () => {
@@ -51,6 +92,8 @@ export function Contas(props: { cfg: Config; geral: StatusGeral; salvar: (c: Con
     setEncaixe(!encaixe)
   }
   const idPrincipal = ativas.some((c) => c.id === principal) ? principal : ativas[0]?.id
+  const contaHuntAlvo = ativas.find((c) => c.id === contaHuntId) ?? ativas[0]
+
   // Com o Vigia em segundo plano (você em outro programa), as contas viram print mesmo com o modo desempenho desligado.
   // No modo jogo (CS2 etc. aberto) também: o PC fica para o seu jogo.
   const desempenho = props.cfg.desempenho.ativo || props.segundoPlano || !!props.geral.modoJogo
@@ -93,6 +136,108 @@ export function Contas(props: { cfg: Config; geral: StatusGeral; salvar: (c: Con
     const t = setInterval(() => forcar((n) => n + 1), 5000)
     return () => clearInterval(t)
   }, [])
+
+  const buscarMelhorHunt = async (modo: 'xp' | 'outland') => {
+    if (!contaHuntAlvo || buscandoHunt) return
+    setBuscandoHunt(modo)
+    try {
+      const [meus, contasEst] = await Promise.all([api.obterMeusPokemons(), api.huntContas()])
+      const est = contasEst.find((c) => c.conta === contaHuntAlvo.nome)
+      const pksConta = meus.filter((p) => p.conta === contaHuntAlvo.nome)
+      const pk =
+        (est?.pokemonAtivoId ? pksConta.find((p) => p.id === est.pokemonAtivoId) : undefined) ??
+        [...pksConta].sort((a, b) => (b.poder ?? 0) - (a.poder ?? 0))[0]
+
+      if (!pk || !pk.speciesId) {
+        setSugestaoHunt({
+          conta: contaHuntAlvo.nome,
+          modo,
+          pkNome: '',
+          erro: `Ainda não li os Pokémon de ${contaHuntAlvo.nome} (recarregue a conta uma vez).`,
+        })
+        return
+      }
+
+      const op: HuntOpcoes = {
+        treinador: est?.nivelTreinador ?? pk.level ?? null,
+        bike: est?.bike ?? 'comum',
+        vip: est?.vip ?? true,
+        pocao: true,
+        xpBoost: est?.xpBoost ?? false,
+        xpBoostPokemon: est?.xpBoostPokemon ?? false,
+        lootBoost: est?.lootBoost ?? false,
+        sacrificio: est?.sacrificio ?? false,
+        boostGuild: est?.boostGuild ?? false,
+        guildPos: est?.guildPos ?? 0,
+        twitch: est?.twitch ?? false,
+        kick: est?.kick ?? false,
+        bolaId: 4,
+        captureBoost: est?.captureBoost ?? false,
+        shinyLure: est?.shinyLure ?? false,
+        liveCaptura: false,
+        atrasados: !!est?.atrasadosAlvo,
+        atrasadosAlvo: est?.atrasadosAlvo ?? null,
+        podio: 0,
+        tipoDoDia: 'auto',
+        escudo: false,
+        usarEventoServidor: true,
+        objetivo: modo === 'outland' ? 'kph' : 'xp',
+        soLiberadas: true,
+        semMortes: true,
+        regiao: modo === 'outland' ? 'outland' : '',
+        minhaHunt: est?.huntAtual ?? '',
+        limite: 20,
+      }
+
+      const res = await api.huntAnalisar({
+        pk: {
+          speciesId: pk.speciesId,
+          level: pk.level ?? 100,
+          potencia: pk.potencia ?? 1,
+          quality: pk.quality ?? 1.5,
+          shiny: !!pk.shiny,
+          ivs: extrairIvs(pk.ivs) ?? distribuirIvTotal(pk.ivTotal ?? 120),
+          tmElemental: pk.tmElemental ?? null,
+          tmFisico: false,
+          tmAoe: !!pk.tmAoe,
+        },
+        op,
+      })
+
+      if (res.erro || !res.melhor) {
+        setSugestaoHunt({
+          conta: contaHuntAlvo.nome,
+          modo,
+          pkNome: pk.nome,
+          erro: res.erro || (modo === 'outland' ? 'Nenhuma Outland segura liberada.' : 'Nenhuma hunt segura encontrada.'),
+        })
+        return
+      }
+
+      const metrica = (h: HuntLinha) => (modo === 'outland' ? h.kph : h.xpPokemonH)
+      const ganhoPct =
+        res.minhaHunt && res.minhaHunt.slug !== res.melhor.slug && metrica(res.minhaHunt) > 0
+          ? Math.round(((metrica(res.melhor) - metrica(res.minhaHunt)) / metrica(res.minhaHunt)) * 100)
+          : null
+
+      setSugestaoHunt({
+        conta: contaHuntAlvo.nome,
+        modo,
+        pkNome: pk.nome,
+        hunt: res.melhor,
+        ganhoPct,
+      })
+    } catch (e: any) {
+      setSugestaoHunt({
+        conta: contaHuntAlvo.nome,
+        modo,
+        pkNome: '',
+        erro: String(e?.message ?? e),
+      })
+    } finally {
+      setBuscandoHunt(null)
+    }
+  }
 
   if (!ativas.length)
     return (
@@ -141,13 +286,85 @@ export function Contas(props: { cfg: Config; geral: StatusGeral; salvar: (c: Con
             </b>
           </span>
         </label>
-        {props.geral.modoJogo ? (
-          <span className="dica">Modo jogo ({props.geral.modoJogo} aberto): contas no print, lives pausadas, Vigia em prioridade baixa · as contas seguem farmando</span>
-        ) : props.segundoPlano ? (
-          <span className="dica">Vigia em segundo plano: contas pausadas no print (o jogo segue rodando) · volte aqui e elas aparecem ao vivo</span>
-        ) : (
-          desempenho && <span className="dica">print a cada {props.cfg.desempenho.segundosEntrePrints}s · clique num print para ver ao vivo</span>
+
+        {/* Atalho de Melhor Hunt / Outland para o Pokémon em campo da conta selecionada */}
+        <div className="contas-hunt-atalho">
+          <select
+            value={contaHuntAlvo?.id ?? ''}
+            onChange={(e) => {
+              setContaHuntId(e.target.value)
+              setSugestaoHunt(null)
+            }}
+            title="Conta usada para calcular a melhor hunt do Pokémon em campo"
+          >
+            {ativas.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.nome}
+              </option>
+            ))}
+          </select>
+          <button
+            className="fantasma"
+            disabled={!!buscandoHunt}
+            onClick={() => void buscarMelhorHunt('xp')}
+            title="Calcula a melhor hunt segura de XP/h para o Pokémon em campo desta conta"
+          >
+            <Compass size={13} className={buscandoHunt === 'xp' ? 'girando' : ''} />
+            Melhor XP/h
+          </button>
+          <button
+            className="fantasma"
+            disabled={!!buscandoHunt}
+            onClick={() => void buscarMelhorHunt('outland')}
+            title="Calcula a Outland segura com mais abates/h para o Pokémon em campo desta conta"
+          >
+            <Flame size={13} className={buscandoHunt === 'outland' ? 'girando' : ''} />
+            Melhor Outland
+          </button>
+        </div>
+
+        {sugestaoHunt && (
+          <span
+            className={`estado ${sugestaoHunt.erro ? 'e-caiu' : 'e-ok'} contas-hunt-res num`}
+            title={
+              sugestaoHunt.hunt
+                ? `${sugestaoHunt.conta} (${sugestaoHunt.pkNome}) → ${sugestaoHunt.hunt.nome} (Nv. ${sugestaoHunt.hunt.nivel}) · ${sugestaoHunt.modo === 'outland'
+                  ? `${Math.round(sugestaoHunt.hunt.kph).toLocaleString('pt-BR')} abates/h`
+                  : `${fmtCurto(sugestaoHunt.hunt.xpPokemonH)} XP/h`
+                }`
+                : sugestaoHunt.erro
+            }
+          >
+            {sugestaoHunt.erro ? (
+              sugestaoHunt.erro
+            ) : (
+              <>
+                <b>{sugestaoHunt.hunt?.nome}</b>
+                <span>(Nv {sugestaoHunt.hunt?.nivel})</span>
+                <span>
+                  ·{' '}
+                  {sugestaoHunt.modo === 'outland'
+                    ? `${Math.round(sugestaoHunt.hunt?.kph ?? 0).toLocaleString('pt-BR')} abates/h`
+                    : `${fmtCurto(sugestaoHunt.hunt?.xpPokemonH)} XP/h`}
+                </span>
+                {sugestaoHunt.ganhoPct != null && sugestaoHunt.ganhoPct > 0 && <b>+{sugestaoHunt.ganhoPct}%</b>}
+              </>
+            )}
+            <button className="icone" style={{ padding: 2 }} title="Fechar" onClick={() => setSugestaoHunt(null)}>
+              <X size={12} />
+            </button>
+          </span>
         )}
+
+        {!sugestaoHunt &&
+          (props.geral.modoJogo ? (
+            <span className="dica">Modo jogo ({props.geral.modoJogo} aberto): contas no print, lives pausadas · as contas seguem farmando</span>
+          ) : props.segundoPlano ? (
+            <span className="dica">Vigia em segundo plano: contas pausadas no print · volte aqui para ver ao vivo</span>
+          ) : (
+            desempenho && <span className="dica">print a cada {props.cfg.desempenho.segundosEntrePrints}s · clique num print para ver ao vivo</span>
+          ))}
+
         <span className="espaco" />
         <span className="uso num">
           <span>
