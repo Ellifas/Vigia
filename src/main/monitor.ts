@@ -4,14 +4,14 @@ import { join } from 'node:path'
 import type { Config, Conta, Plataforma, EstadoConta, EstadoLive, Evento, Live, StatusConta, StatusLive } from '@shared/types'
 import { amostrador } from './amostras'
 import { TIPOS_LIDOS } from './leitor'
-import { TIPOS_DO_OBSERVATORIO } from './observatorio'
+import { TIPOS_DO_OBSERVATORIO, estadoComTrocaDePokemon } from './observatorio'
 import { TIPOS_DO_PVP } from './pvp'
 import { statDoDia } from './store'
 import { canalDoLink } from '@shared/lives'
 
 /** Quais mensagens do jogo são decodificadas e repassadas ao Vigia (o resto só vai para o catálogo). */
 export const deveRepassar = (t: string, dados: string) =>
-  TIPOS_LIDOS.has(t) || TIPOS_DO_OBSERVATORIO.has(t) || TIPOS_DO_PVP.has(t) || dados.includes('"oficiais"')
+  TIPOS_LIDOS.has(t) || TIPOS_DO_OBSERVATORIO.has(t) || TIPOS_DO_PVP.has(t) || estadoComTrocaDePokemon(t, dados) || dados.includes('"oficiais"')
 
 // Script leve injetado só no domínio pokeidle.io antes da página carregar: guarda referência ao WebSocket
 // aberto pelo jogo para permitir consultas somente-leitura (como market.historicoGlobal na Calculadora).
