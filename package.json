@@ -1,7 +1,7 @@
 {
   "name": "vigia",
   "productName": "Vigia",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "Multi-contas, monitor e assistente (somente leitura) para pokeidle.io",
   "main": "out/main/index.js",
