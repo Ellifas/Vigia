@@ -161,6 +161,18 @@ export interface StatusGeral {
   tiposDeMensagem: number
   oficiais: Oficiais
   modoJogo?: string | null // jogo aberto que ligou o modo jogo (ex.: cs2.exe)
+  atualizacao?: EstadoAtualizacao
+}
+
+// Versão instalada e atualização automática (só no Vigia instalado pelo .exe).
+export interface EstadoAtualizacao {
+  versao: string
+  fase: 'codigo' | 'desligado' | 'procurando' | 'em-dia' | 'baixando' | 'pronta' | 'erro'
+  nova?: string
+  progresso?: number // % do download
+  erro?: string
+  checadoEm?: number
+  instalaEm?: number // quando reinicia sozinho para instalar
 }
 
 // Streamers oficiais do jogo: o servidor manda a lista (com quem está ao vivo) quando a conta conecta.
@@ -735,6 +747,8 @@ export interface ApiVigia {
   huntAnalisar(pedido: HuntPedidoAnalise): Promise<HuntResultadoAnalise>
   huntContas(): Promise<EstadoContaHunt[]>
   testarAlerta(): Promise<string>
+  procurarAtualizacao(): Promise<void>
+  instalarAtualizacao(): Promise<void>
   obterAvisosMercado(): Promise<AvisoMercado[]>
   aoAvisoMercado(cb: (a: AvisoMercado[]) => void): () => void
   aoStatus(cb: (s: StatusGeral) => void): () => void

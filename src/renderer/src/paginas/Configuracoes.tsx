@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { FolderOpen, Plus, Send, Trash2 } from 'lucide-react'
-import { GAME_URL, MAX_CONTAS, type Config, type Conta } from '@shared/types'
+import { GAME_URL, MAX_CONTAS, type Config, type Conta, type EstadoAtualizacao } from '@shared/types'
 import { api, novoId } from '../api'
+import { CartaoAtualizacao } from '../Atualizacao'
 
 function Chave(props: { checked: boolean; onChange: (v: boolean) => void; titulo: string; descricao?: string }) {
   return (
@@ -16,7 +17,7 @@ function Chave(props: { checked: boolean; onChange: (v: boolean) => void; titulo
   )
 }
 
-export function Configuracoes(props: { cfg: Config; salvar: (c: Config) => void }) {
+export function Configuracoes(props: { cfg: Config; salvar: (c: Config) => void; atualizacao?: EstadoAtualizacao }) {
   const [c, setC] = useState<Config>(props.cfg)
   const [msg, setMsg] = useState('')
   // Config mudou por fora (salvou, ou o Vigia abriu/fechou uma live sozinho): sem edição pendente, pega tudo;
@@ -47,6 +48,8 @@ export function Configuracoes(props: { cfg: Config; salvar: (c: Config) => void 
           <p>Nada aqui faz o Vigia jogar por você: ele só observa, avisa e sugere.</p>
         </div>
       </div>
+
+      <CartaoAtualizacao a={props.atualizacao} />
 
       <section className="cartao">
         <h2>

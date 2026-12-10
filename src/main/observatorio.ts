@@ -289,7 +289,8 @@ export const mediasDeItens = () => medias
 // ------------------------------------------------------------------ Consulta automática do histórico via WebSocket
 
 const CACHE_BUSCA_MS = 5 * 60_000
-const FREIO_GLOBAL_MS = 2500
+const FREIO_GLOBAL_MS = 3000 // entre quaisquer dois pedidos ao jogo
+const FREIO_MESMA_ESPECIE_MS = 30_000 // a mesma espécie, mesmo forçando
 const ultimasBuscas = new Map<string, number>()
 let ultimoEnvioGlobal = 0
 
@@ -305,13 +306,20 @@ export async function solicitarHistoricoMercado(
   const chave = `${alvo.speciesId ?? normalizar(alvo.nome ?? '')}:${alvo.shiny ? 1 : 0}`
   const agora = Date.now()
 
+  // Freio mínimo até no botão "buscar agora" (forcar): clicar várias vezes não vira uma rajada de pedidos ao jogo.
+  {
+    const ultima = ultimasBuscas.get(chave) ?? 0
+    if (agora - ultima < FREIO_MESMA_ESPECIE_MS) {
+      return { ok: true, status: 'cache', mensagem: `Já pedi o histórico dessa espécie há ${Math.round((agora - ultima) / 1000)} s; os preços chegam sozinhos.` }
+    }
+    if (agora - ultimoEnvioGlobal < FREIO_GLOBAL_MS) {
+      return { ok: true, status: 'cache', mensagem: 'Espere alguns segundos entre uma busca e outra.' }
+    }
+  }
   if (!alvo.forcar) {
     const ultima = ultimasBuscas.get(chave) ?? 0
     if (agora - ultima < CACHE_BUSCA_MS) {
       return { ok: true, status: 'cache', mensagem: 'Histórico consultado recentemente (cache de 5 min).' }
-    }
-    if (agora - ultimoEnvioGlobal < FREIO_GLOBAL_MS) {
-      return { ok: true, status: 'cache', mensagem: 'Aguardando intervalo entre consultas automáticas.' }
     }
   }
 

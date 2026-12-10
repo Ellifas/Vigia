@@ -3,3 +3,7 @@ out/
 dist/
 *.log
 out-teste/
+out-pacote/
+dist-teste/
+# instalador gerado pelo npm run pacote (122 MB, vai pelas Releases do GitHub)
+Instalar Vigia.exe

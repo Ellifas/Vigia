@@ -39,9 +39,12 @@ export function iniciarCapturaConsole() {
   let dentro = false
   const encaminhar = (tag: string, args: unknown[]) => {
     if (dentro) return
+    const texto = format(...args)
+    // Anúncio/iframe barrado pelo enxuto: é o bloqueio funcionando, não erro (e cada linha tinha KBs de URL).
+    if (texto.includes('ERR_BLOCKED_BY_CLIENT')) return
     dentro = true
     try {
-      anotar(`[${tag}] ${format(...args)}`)
+      anotar(`[${tag}] ${texto.length > 600 ? texto.slice(0, 600) + '…' : texto}`)
     } finally {
       dentro = false
     }
@@ -269,7 +272,8 @@ const CHAVE_RUN = String.raw`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
 const NOME_RUN = 'Vigia'
 
 export function comandoDeInicio() {
-  return `"${process.execPath}" "${app.getAppPath()}" --auto`
+  // Instalado (Vigia.exe): o próprio exe já é o app. Pelo código: electron.exe + a pasta do projeto.
+  return app.isPackaged ? `"${process.execPath}" --auto` : `"${process.execPath}" "${app.getAppPath()}" --auto`
 }
 
 function lerRun(): string | null {

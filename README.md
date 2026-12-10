@@ -1,12 +1,34 @@
 # Vigia
 
 App desktop (Windows) para rodar até 4 contas do [pokeidle.io](https://pokeidle.io) ao mesmo tempo, com monitoramento,
-alertas, lives para pontos de canal e ferramentas de PvP. **Só observa e sugere:** nunca envia comandos ao jogo.
+alertas, lives para pontos de canal e ferramentas de PvP. **Só observa e sugere:** nunca joga nem age por você. A única
+coisa que ele pede ao jogo é o histórico de preços do mercado, quando você clica em "buscar" na Calculadora (com freio:
+no máximo 1 pedido a cada 3 s e a mesma espécie só a cada 30 s).
 
-## Rodar
+## Instalar (para quem só usa)
 
-- Dois cliques em `Iniciar Vigia.vbs` (compila em segundo plano e abre sem janela de CMD), ou
+Baixe o `Vigia-Setup-x.y.z.exe` em [Releases](https://github.com/Ellifas/Vigia/releases) e abra. Instala só para o seu
+usuário (sem administrador), cria atalhos e **se atualiza sozinho**: procura versão nova ao abrir e a cada 4 h, baixa em
+segundo plano, avisa e reinicia para instalar (espera você sair do jogo se o modo jogo estiver ligado). Contas, lives e
+histórico ficam em `%APPDATA%\Vigia` e continuam depois de atualizar ou desinstalar.
+O instalador não é assinado: o Windows pode mostrar "O Windows protegeu o computador" → "Mais informações" → "Executar assim mesmo".
+
+## Rodar pelo código (para quem desenvolve)
+
+- Dois cliques em `Vigia.vbs` (compila em segundo plano e abre sem janela de CMD), ou
 - `npm run dev` (desenvolvimento, com recarga automática da interface)
+- `npm run pacote`: gera o instalador e deixa uma cópia como **`Instalar Vigia.exe`** na pasta principal do projeto (não vai para o git).
+
+### Publicar uma versão
+
+1. Suba o `version` no `package.json` (ex.: `0.2.0`) e faça commit.
+2. `git tag v0.2.0 && git push origin main --tags`
+3. O GitHub Actions (`.github/workflows/release.yml`) compila e publica a Release; quem tem o Vigia instalado recebe sozinho.
+
+### Consumo
+
+A cada 5 min o Vigia grava em `%APPDATA%\Vigia\consumo.json` quanto cada parte gastou (cada conta, cada live, a interface,
+o vídeo/GPU), com a última hora guardada. É a base para decidir o que otimizar.
 
 ### Atalhos e bandeja
 
