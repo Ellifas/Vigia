@@ -63,6 +63,13 @@ export interface Config {
     ativo: boolean // com um desses jogos aberto: pausa as lives, contas em print e o Vigia em prioridade baixa
     jogos: string // nomes dos executáveis, separados por vírgula (ex.: cs2.exe)
   }
+  reset: {
+    horarios: string[] // "HH:MM": nesses horários recarrega as páginas (devolve a memória acumulada)
+    contas: boolean // o reset dos horários inclui as contas do jogo
+    lives: boolean // ...e as lives
+    limiteMBConta: number // conta passou disso: recarrega só ela (0 = desligado)
+    limiteMBLive: number
+  }
 }
 
 export const CONFIG_PADRAO: Config = {
@@ -95,6 +102,7 @@ export const CONFIG_PADRAO: Config = {
     ativo: true,
     jogos: 'cs2.exe, VALORANT-Win64-Shipping.exe, r5apex.exe, r5apex_dx12.exe, FortniteClient-Win64-Shipping.exe, League of Legends.exe, RainbowSix.exe, cod.exe, dota2.exe, overwatch.exe',
   },
+  reset: { horarios: ['05:00', '17:00'], contas: true, lives: true, limiteMBConta: 900, limiteMBLive: 700 },
 }
 
 export type EstadoConta = 'parada' | 'carregando' | 'ok' | 'sem-conexao' | 'travada' | 'caiu' | 'offline'
@@ -161,7 +169,14 @@ export interface StatusGeral {
   tiposDeMensagem: number
   oficiais: Oficiais
   modoJogo?: string | null // jogo aberto que ligou o modo jogo (ex.: cs2.exe)
+  reset?: EstadoReset
   atualizacao?: EstadoAtualizacao
+}
+
+export interface EstadoReset {
+  naFila: number // páginas esperando a vez de recarregar
+  proximo?: string // "hoje às 17:00"
+  ultimo?: { em: number; motivo: string; paginas: number }
 }
 
 // Versão instalada e atualização automática (só no Vigia instalado pelo .exe).
@@ -747,6 +762,7 @@ export interface ApiVigia {
   huntAnalisar(pedido: HuntPedidoAnalise): Promise<HuntResultadoAnalise>
   huntContas(): Promise<EstadoContaHunt[]>
   testarAlerta(): Promise<string>
+  resetarAgora(): Promise<string>
   procurarAtualizacao(): Promise<void>
   instalarAtualizacao(): Promise<void>
   obterAvisosMercado(): Promise<AvisoMercado[]>

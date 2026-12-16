@@ -153,7 +153,7 @@ export default function App() {
             {pagina === 'calculadora' && <Calculadora />}
             {pagina === 'hunts' && <Hunts />}
             {pagina === 'painel' && <Painel cfg={cfg} geral={geral} eventos={eventos} />}
-            {pagina === 'config' && <Configuracoes cfg={cfg} salvar={salvar} atualizacao={geral.atualizacao} />}
+            {pagina === 'config' && <Configuracoes cfg={cfg} salvar={salvar} atualizacao={geral.atualizacao} reset={geral.reset} />}
           </div>
         )}
       </main>
