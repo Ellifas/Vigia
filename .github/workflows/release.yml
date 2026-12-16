@@ -27,6 +27,13 @@ jobs:
           v="$(node -p "require('./package.json').version")"
           [ "v$v" = "${GITHUB_REF_NAME}" ] || { echo "Tag ${GITHUB_REF_NAME} ≠ versão v$v do package.json"; exit 1; }
       - run: npx tsc --noEmit -p tsconfig.json
+      # Cria a Release antes: o electron-builder sobe instalador, blockmap e latest.yml ao mesmo tempo e, sem a
+      # Release existir, cada envio criava a sua (duas Releases com a mesma tag; o download pela tag caía na errada).
+      - name: Cria a Release (uma só)
+        shell: bash
+        run: gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "${GITHUB_REF_NAME#v}" --notes ""
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - run: npm run publicar
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
