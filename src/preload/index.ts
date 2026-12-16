@@ -35,6 +35,7 @@ const api: ApiVigia & { aoSom: (cb: () => void) => () => void } = {
   huntAnalisar: (pedido) => ipcRenderer.invoke('hunt:analisar', pedido),
   huntContas: () => ipcRenderer.invoke('hunt:contas'),
   testarAlerta: () => ipcRenderer.invoke('alerta:testar'),
+  resetarAgora: () => ipcRenderer.invoke('reset:agora'),
   procurarAtualizacao: () => ipcRenderer.invoke('atualizacao:procurar'),
   instalarAtualizacao: () => ipcRenderer.invoke('atualizacao:instalar'),
   obterAvisosMercado: () => ipcRenderer.invoke('mercado:avisos'),

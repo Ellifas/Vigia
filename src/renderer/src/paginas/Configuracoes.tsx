@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { FolderOpen, Plus, Send, Trash2 } from 'lucide-react'
-import { GAME_URL, MAX_CONTAS, type Config, type Conta, type EstadoAtualizacao } from '@shared/types'
+import { GAME_URL, MAX_CONTAS, type Config, type Conta, type EstadoAtualizacao, type EstadoReset } from '@shared/types'
 import { api, novoId } from '../api'
 import { CartaoAtualizacao } from '../Atualizacao'
+import { CartaoReset } from './CartaoReset'
 
 function Chave(props: { checked: boolean; onChange: (v: boolean) => void; titulo: string; descricao?: string }) {
   return (
@@ -17,7 +18,7 @@ function Chave(props: { checked: boolean; onChange: (v: boolean) => void; titulo
   )
 }
 
-export function Configuracoes(props: { cfg: Config; salvar: (c: Config) => void; atualizacao?: EstadoAtualizacao }) {
+export function Configuracoes(props: { cfg: Config; salvar: (c: Config) => void; atualizacao?: EstadoAtualizacao; reset?: EstadoReset }) {
   const [c, setC] = useState<Config>(props.cfg)
   const [msg, setMsg] = useState('')
   // Config mudou por fora (salvou, ou o Vigia abriu/fechou uma live sozinho): sem edição pendente, pega tudo;
@@ -117,6 +118,8 @@ export function Configuracoes(props: { cfg: Config; salvar: (c: Config) => void;
           </p>
         </div>
       </section>
+
+      <CartaoReset valor={c.reset} mudar={(reset) => setC({ ...c, reset })} estado={props.reset} />
 
       <section className="cartao">
         <h2>Modo jogo</h2>

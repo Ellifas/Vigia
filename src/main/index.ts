@@ -41,6 +41,7 @@ import { abrirJanelaLogs, anotar, aplicarInicioComWindows, bater, iniciarCaptura
 import { atualizarLoginsLives, desconectarLive, loginViaNavegadorReal, obterLoginsLives } from './loginNavegador'
 import { ModoJogo } from './modojogo'
 import { gravarConsumo, somarConsumo } from './consumo'
+import { Reset, type PaginaReset } from './reset'
 import { estadoAtualizacao, iniciarAtualizador, instalarAgora, procurarAtualizacao } from './atualizador'
 import { definirContas, estadoPvp, registrarPvp, reprocessarSeNecessario, semearDoCatalogo } from './pvp'
 import { bloqueados, enxugarSessoesDasLives } from './enxuto'
@@ -135,6 +136,26 @@ const modoJogo = new ModoJogo(
     ganchos.evento({ nivel: 'info', texto })
   },
 )
+
+// Reset das páginas (horários, botão e limite de memória por página).
+const reset = new Reset({
+  cfg: () => cfg.reset,
+  paginas: () => {
+    const lista: PaginaReset[] = []
+    for (const [id, m] of contas) {
+      if (!m.wc || m.wc.isDestroyed()) continue
+      const nome = cfg.contas.find((c) => c.id === id)?.nome ?? id
+      lista.push({ chave: `conta:${id}`, tipo: 'conta', nome, memoriaMB: () => m.status().memoriaMB, recarregar: () => m.recarregar(false) })
+    }
+    for (const l of lives.values()) {
+      if (!l.wc || l.wc.isDestroyed()) continue
+      lista.push({ chave: `live:${l.live.id}`, tipo: 'live', nome: `${l.live.canal} (${l.live.plataforma === 'twitch' ? 'Twitch' : 'Kick'})`, memoriaMB: () => l.status().memoriaMB, recarregar: () => l.recarregar() })
+    }
+    return lista
+  },
+  anotar: (t) => anotar(t),
+  mudou: () => emitirStatus(),
+})
 
 function aplicarConfig(novo: Config) {
   cfg = novo
@@ -296,6 +317,7 @@ function montarMenuBandeja() {
     Menu.buildFromTemplate([
       { label: 'Abrir Vigia', click: () => janela?.show() },
       { label: 'Abrir logs (Ctrl+Shift+L)', click: () => abrirJanelaLogs(janela) },
+      { label: 'Resetar páginas agora (libera memória)', click: () => anotar(reset.agora()) },
       ...itensAtualizacao,
       { type: 'separator' },
       {
@@ -396,6 +418,7 @@ function registrarIpc() {
       janela.hide()
     }
   })
+  ipcMain.handle('reset:agora', () => reset.agora())
   ipcMain.handle('atualizacao:procurar', () => procurarAtualizacao())
   ipcMain.handle('atualizacao:instalar', () => instalarAgora())
   ipcMain.handle('alerta:testar', async () => {
@@ -439,6 +462,7 @@ function emitirStatus() {
     oficiais,
     modoJogo: modoJogo.jogo,
     atualizacao: { ...estadoAtualizacao },
+    reset: reset.estado(),
   }
   for (const [id, m] of contas) st.contas[id] = m.status() as StatusConta
   for (const [id, l] of lives) st.lives[id] = statusDaLive(l)
@@ -486,6 +510,7 @@ function laco() {
       const l = cfg.lives.find((x) => x.id === id)
       return !jogando && !!l && verificador.status(l).fase === 'no-ar' && lives.get(id)?.status().estado === 'tocando'
     })
+    reset.tique()
     if (voltas % 3 === 0) for (const l of lives.values()) void l.verificar()
     if (voltas % 12 === 0) {
       for (const m of contas.values()) void m.vigiarTextos()
@@ -763,6 +788,14 @@ async function capturasDeTeste(pasta: string) {
       janela!.setSize(w, h)
       sufixo = `_${w}x${h}`
       await espera(800)
+      continue
+    }
+    if (aba.startsWith('rolar=')) {
+      // Rola a página atual até o texto pedido (ex.: rolar=Reset das páginas) e tira o print com esse sufixo.
+      const alvo = JSON.stringify(decodeURIComponent(aba.slice(6)))
+      await janela!.webContents.executeJavaScript(`[...document.querySelectorAll('h2')].find((h) => h.textContent.includes(${alvo}))?.scrollIntoView({ block: 'start' })`)
+      await espera(500)
+      writeFileSync(join(pasta, `rolar_${aba.slice(6).replace(/[^a-z0-9]+/gi, '_')}.png`), (await janela!.webContents.capturePage()).toPNG())
       continue
     }
     if (aba.startsWith('esperar')) {

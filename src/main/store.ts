@@ -44,6 +44,7 @@ export function lerConfig(): Config {
     desempenho: { ...CONFIG_PADRAO.desempenho, ...c.desempenho },
     livesOpcoes,
     modoJogo: { ...CONFIG_PADRAO.modoJogo, ...c.modoJogo },
+    reset: { ...CONFIG_PADRAO.reset, ...c.reset },
   }
 }
 
