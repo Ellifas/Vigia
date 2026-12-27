@@ -50,7 +50,7 @@ const MODULOS_MAP: Record<string, string> = {
     tabuleiro: 'pvp-tabuleiro.mjs',
 }
 
-// Todos os 26 .mjs transitivos necessários para importar os módulos acima sem falhas.
+// Reserva: os .mjs transitivos conhecidos (a lista certa vem do versao.json do site).
 const MODULOS_ARQUIVOS = [
     'ajustes-especie-espelho.mjs', 'bestiario.mjs', 'bicicletas.mjs', 'boost-atrasados.mjs',
     'captura-degrau.mjs', 'casas.mjs', 'chocadeira.mjs', 'cooldown-golpes.mjs',
@@ -191,6 +191,13 @@ let briaoCache: { em: number; central: any; pvePricing: any; precos: any; linhas
 const cacheScore = new Map<string, any>()
 let revisaoImport = 0
 
+function modulosDoSite(versao: any): string[] | null {
+    const lista = Array.isArray(versao?.modulos)
+        ? versao.modulos.filter((f: unknown): f is string => typeof f === 'string' && /^[\w.-]+\.mjs$/.test(f))
+        : []
+    return lista.length ? lista : null
+}
+
 async function sincronizarArquivos(forcar: boolean) {
     mkdirSync(dirJogo(), { recursive: true })
     const arqVersao = join(dirJogo(), 'versao.json')
@@ -198,30 +205,39 @@ async function sincronizarArquivos(forcar: boolean) {
     let versaoRemota: any = null
     try {
         versaoRemota = JSON.parse(await baixarTexto(`${BASE_JOGO}versao.json`, 10_000))
-        writeFileSync(arqVersao, JSON.stringify(versaoRemota, null, 1))
     } catch {
         if (!versaoLocal) throw new Error('Sem internet e sem cache local da calculadora.')
     }
     const ref = versaoRemota ?? versaoLocal
     const hashesLocais: Record<string, string> = versaoLocal?.arquivos ?? {}
     const hashesNovos: Record<string, string> = ref?.arquivos ?? {}
+    const versaoNova = !!versaoRemota && versaoRemota.atualizadoEm !== versaoLocal?.atualizadoEm
 
+    let falhou = false
     const baixarSePreciso = async (url: string, destino: string, nomeHash?: string, opcional = false) => {
         const existe = existsSync(destino)
-        const mudou = nomeHash && hashesNovos[nomeHash] && hashesLocais[nomeHash] !== hashesNovos[nomeHash]
+        // Arquivo sem hash no versao.json (meta-pvp, modelo de preço): baixa de novo quando o site publica versão nova.
+        const mudou = nomeHash
+            ? hashesNovos[nomeHash] && hashesLocais[nomeHash] !== hashesNovos[nomeHash]
+            : versaoNova
         if (!forcar && existe && !mudou) return
         try {
             const txt = await baixarTexto(url, 20_000)
             writeFileSync(destino, txt, 'utf8')
         } catch (e) {
+            falhou = true
             if (existe || opcional) return
             throw e
         }
     }
 
     // Baixa os módulos .mjs e catálogos em lotes para não sobrecarregar conexões.
+    // A lista de módulos vem do versao.json do site: o jogo ganha e perde módulos a cada atualização
+    // (em 22/12 entraram hoenn-numero-antigo e economia-hoenn, e saiu herdar-golpes-orre).
+    // A lista fixa fica só como reserva, caso o versao.json não traga a dele.
+    const modulos = modulosDoSite(ref) ?? MODULOS_ARQUIVOS
     const fila: [string, string, string | undefined, boolean][] = [
-        ...MODULOS_ARQUIVOS.map((f): [string, string, string, boolean] => [`${BASE_JOGO}${f}`, join(dirJogo(), f), f, false]),
+        ...modulos.map((f): [string, string, string, boolean] => [`${BASE_JOGO}${f}`, join(dirJogo(), f), f, false]),
         ...CATALOGOS.map((c): [string, string, string, boolean] => [`${BASE_JOGO}${c}.json`, join(dirJogo(), `${c}.json`), `${c}.json`, c !== 'creatures']),
         [`${BASE_JOGO}sprites.json`, join(dirJogo(), 'sprites.json'), 'sprites.json', true],
         [`${BASE_SITE}meta-pvp.json`, join(dirCache(), 'meta-pvp.json'), undefined, false],
@@ -234,6 +250,8 @@ async function sincronizarArquivos(forcar: boolean) {
     for (let i = 0; i < fila.length; i += CONCORRENCIA) {
         await Promise.all(fila.slice(i, i + CONCORRENCIA).map(([u, d, h, op]) => baixarSePreciso(u, d, h, op)))
     }
+    // Só grava a versão nova depois de baixar tudo: se algo falhou, a próxima abertura tenta de novo.
+    if (versaoRemota && !falhou) writeFileSync(arqVersao, JSON.stringify(versaoRemota, null, 1))
     return ref
 }
 
@@ -274,8 +292,11 @@ function resumoDe(c: ContextoMotor, esp: any): CalcEspecieResumo {
 async function iniciar(forcar: boolean): Promise<CalcStatusMotor> {
     const versao = await sincronizarArquivos(forcar)
     revisaoImport++
+    // Módulo que o site não publica mais (ex.: herdar-golpes-orre) fica de fora: o motor já o trata como opcional.
+    const doSite = modulosDoSite(versao)
     const modsEntries = await Promise.all(
         Object.entries(MODULOS_MAP).map(async ([k, arq]) => {
+            if (doSite ? !doSite.includes(arq) : !existsSync(join(dirJogo(), arq))) return [k, {}] as const
             const url = `${pathToFileURL(join(dirJogo(), arq)).href}?v=${revisaoImport}`
             return [k, await importarEsm(url)] as const
         }),
