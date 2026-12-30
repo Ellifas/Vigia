@@ -2685,3 +2685,8 @@ input.numero {
   flex-wrap: wrap;
   gap: 14px;
 }
+
+/* Vote & Ganhe (IdleHub.io): botão acende quando há voto disponível */
+.botao-voto.tem-voto { color: #3ddc84; border-color: rgba(61, 220, 132, 0.45); background: rgba(61, 220, 132, 0.1); }
+.botao-voto.tem-voto:hover { background: rgba(61, 220, 132, 0.18); }
+.botao-voto:disabled { opacity: 0.45; cursor: default; }

@@ -12,6 +12,7 @@ const api: ApiVigia & { aoSom: (cb: () => void) => () => void } = {
   salvarConfig: (c) => ipcRenderer.invoke('config:salvar', c),
   registrarWebview: (tipo, id, wcId) => ipcRenderer.invoke('webview:registrar', tipo, id, wcId),
   recarregarConta: (id) => ipcRenderer.invoke('conta:recarregar', id),
+  votarConta: (id) => ipcRenderer.invoke('conta:votar', id),
   recarregarLive: (id) => ipcRenderer.invoke('live:recarregar', id),
   capturarConta: (id) => ipcRenderer.invoke('conta:capturar', id),
   abrirLoginLive: (p) => ipcRenderer.invoke('live:login', p),

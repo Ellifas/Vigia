@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Camera, Compass, Eye, EyeOff, Flame, Gamepad2, LayoutGrid, Maximize2, Minimize2, PanelRight, RotateCw, Square, X, Zap } from 'lucide-react'
+import { Camera, Compass, Eye, EyeOff, Flame, Gamepad2, LayoutGrid, Maximize2, Minimize2, PanelRight, RotateCw, Square, Vote, X, Zap } from 'lucide-react'
 import { distribuirIvTotal } from '@shared/calculadora'
-import type { Config, EstadoConta, HuntLinha, HuntOpcoes, StatsSeis, StatusConta, StatusGeral } from '@shared/types'
+import type { Config, EstadoConta, EstadoVoto, HuntLinha, HuntOpcoes, StatsSeis, StatusConta, StatusGeral } from '@shared/types'
 import { api, atras } from '../api'
 import { Webview } from '../Webview'
 
@@ -30,6 +30,24 @@ export function Selo({ s }: { s?: StatusConta }) {
       {falta != null && ` · ${falta}s`}
     </span>
   )
+}
+
+// Vote & Ganhe: depois de clicar em Votar, o jogo só confirma no próximo recarregamento da conta;
+// até lá (ou por 20 h) o botão não volta a pedir voto.
+const ESPERA_APOS_ABRIR_MS = 20 * 3600_000
+const votoPronto = (v?: EstadoVoto) =>
+  !!v?.ativo && v.disponivelEm <= Date.now() && !(v.abertoEm && v.abertoEm > v.lidoEm && Date.now() - v.abertoEm < ESPERA_APOS_ABRIR_MS)
+const duracao = (ms: number) => {
+  const min = Math.max(1, Math.round(ms / 60_000))
+  return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}`
+}
+function dicaVoto(v?: EstadoVoto) {
+  if (!v) return 'Vote & Ganhe: o jogo ainda não mandou o painel de voto desta conta (chega quando a página carrega).'
+  if (!v.ativo) return 'Vote & Ganhe está desligado no servidor agora.'
+  const diamante = v.faltamParaDiamante != null ? ` · ${v.faltamParaDiamante === 1 ? 'falta 1 voto' : `faltam ${v.faltamParaDiamante} votos`} para o próximo 💎` : ''
+  if (votoPronto(v)) return `Voto disponível: abre o IdleHub.io no navegador com o nick preenchido. Entre com o Google e confirme${diamante}`
+  if (v.abertoEm && v.abertoEm > v.lidoEm) return `Página de voto aberta ${atras(v.abertoEm)}. O jogo confirma no próximo recarregamento da conta${diamante}`
+  return `Próximo voto em ${duracao(v.disponivelEm - Date.now())}${diamante}`
 }
 
 const espera = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -399,6 +417,26 @@ export function Contas(props: { cfg: Config; geral: StatusGeral; salvar: (c: Con
 
         <span className="espaco" />
 
+        {(() => {
+          const prontas = ativas.filter((c) => votoPronto(props.geral.contas[c.id]?.voto))
+          const comPainel = ativas.filter((c) => props.geral.contas[c.id]?.voto?.ativo)
+          if (!comPainel.length) return null
+          return (
+            <button
+              className={`fantasma botao-voto ${prontas.length ? 'tem-voto' : ''}`}
+              disabled={!prontas.length}
+              onClick={() => prontas.forEach((c) => void api.votarConta(c.id))}
+              title={
+                prontas.length
+                  ? `Abre o IdleHub.io no navegador para ${prontas.map((c) => c.nome).join(', ')}. Quem confirma o voto é você (1 💎 a cada 2 votos, um voto por dia).`
+                  : 'Nenhuma conta com voto disponível agora.\n' + comPainel.map((c) => `${c.nome}: ${dicaVoto(props.geral.contas[c.id]?.voto)}`).join('\n')
+              }
+            >
+              <Vote size={13} /> Votar{prontas.length ? ` (${prontas.length})` : ''}
+            </button>
+          )
+        })()}
+
         <label className="chave" title="O jogo continua rodando normalmente; só deixa de ser desenhado. Você vê um print atualizado a cada poucos segundos.">
           <input type="checkbox" checked={props.cfg.desempenho.ativo} onChange={alternarDesempenho} />
           <i />
@@ -502,6 +540,19 @@ export function Contas(props: { cfg: Config; geral: StatusGeral; salvar: (c: Con
                     }}
                   >
                     <Maximize2 size={16} />
+                  </button>
+                )}
+                {s?.voto?.ativo && (
+                  <button
+                    className={`icone botao-voto ${votoPronto(s.voto) ? 'tem-voto' : ''}`}
+                    title={dicaVoto(s.voto)}
+                    disabled={!votoPronto(s.voto)}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      void api.votarConta(c.id)
+                    }}
+                  >
+                    <Vote size={16} />
                   </button>
                 )}
                 <button
