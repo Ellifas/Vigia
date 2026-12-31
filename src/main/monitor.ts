@@ -1,7 +1,7 @@
 import { app, net, session, shell, type WebContents } from 'electron'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { Config, Conta, Plataforma, EstadoConta, EstadoLive, Evento, Live, StatusConta, StatusLive } from '@shared/types'
+import type { Config, Conta, Plataforma, EstadoConta, EstadoLive, EstadoVoto, Evento, Live, StatusConta, StatusLive } from '@shared/types'
 import { amostrador } from './amostras'
 import { TIPOS_LIDOS } from './leitor'
 import { TIPOS_DO_OBSERVATORIO, estadoComTrocaDePokemon } from './observatorio'
@@ -81,6 +81,9 @@ const SO_DO_GATEWAY = new Set([
   'chat', 'chat.historico', 'chat.del', 'chat.fixadas', 'chat.fixada', 'chat.interrompido', 'chat.aviso',
   'shiny.captura', 'lendario.captura', 'drop.raro', 'pong', 'sessao.renovada',
 ])
+// Painel do Vote & Ganhe: o jogo pede sozinho ao entrar na conta; o Vigia só lê a resposta.
+const URL_PAINEL_VOTO = /^https:\/\/([a-z0-9-]+\.)?pokeidle\.io\/idlehub\/me(\?|$)/i
+
 const tipoDaMensagem = (dados: string) => /"t"\s*:\s*"([^"]{1,60})"/.exec(dados.slice(0, 300))?.[1]
 
 const ESPERAS_S = [15, 30, 60, 120, 300]
@@ -126,11 +129,20 @@ export class MonitorConta {
   private navegouEm = Date.now()
   private jaFuncionou = false
   private httpPendentes = new Map<string, string>()
+  private votoPendentes = new Set<string>()
+  private voto?: EstadoVoto
+  private urlVoto?: string
 
   constructor(
     public conta: Conta,
     private g: Ganchos,
-  ) { }
+  ) {
+    // Só para teste da tela (VIGIA_SIMULAR_VOTO=1): metade das contas com voto disponível, metade esperando.
+    if (process.env.VIGIA_SIMULAR_VOTO) {
+      const pronta = /[13]$/.test(conta.nome)
+      this.voto = { ativo: true, disponivelEm: Date.now() + (pronta ? 0 : 5.5 * 3600_000), votos: 7, votosPorDiamante: 2, faltamParaDiamante: pronta ? 1 : 2, lidoEm: Date.now() }
+    }
+  }
 
   anexar(wc: WebContents) {
     if (this.wc === wc) return
@@ -267,9 +279,14 @@ export class MonitorConta {
       case 'Network.responseReceived': {
         const u: string = p.response?.url ?? ''
         if (amostrador.querCliente(u)) this.httpPendentes.set(p.requestId, u)
+        else if (URL_PAINEL_VOTO.test(u) && p.response?.status === 200) this.votoPendentes.add(p.requestId)
         break
       }
       case 'Network.loadingFinished': {
+        if (this.votoPendentes.delete(p.requestId)) {
+          void this.lerPainelVoto(p.requestId)
+          break
+        }
         const u = this.httpPendentes.get(p.requestId)
         if (!u) break
         this.httpPendentes.delete(p.requestId)
@@ -278,8 +295,41 @@ export class MonitorConta {
       }
       case 'Network.loadingFailed':
         this.httpPendentes.delete(p.requestId)
+        this.votoPendentes.delete(p.requestId)
         break
     }
+  }
+
+  private async lerPainelVoto(requestId: string) {
+    const wc = this.wc
+    if (!wc || wc.isDestroyed()) return
+    try {
+      const r: any = await wc.debugger.sendCommand('Network.getResponseBody', { requestId })
+      const d = JSON.parse(r.base64Encoded ? Buffer.from(r.body, 'base64').toString('utf8') : r.body)
+      if (!d || typeof d !== 'object') return
+      const url = typeof d.url === 'string' && /^https:\/\//i.test(d.url) ? d.url : undefined
+      const n = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : undefined)
+      const porDiamante = n(d.votosPorDiamante)
+      const noPar = n(d.noPar)
+      if (url) this.urlVoto = url
+      this.voto = {
+        ativo: d.ativo === true && !!this.urlVoto,
+        disponivelEm: Date.now() + Math.max(0, n(d.esperaMs) ?? 0),
+        votos: n(d.votos),
+        votosPorDiamante: porDiamante,
+        faltamParaDiamante: porDiamante != null && noPar != null ? Math.max(0, porDiamante - noPar) : undefined,
+        lidoEm: Date.now(),
+      }
+    } catch {
+      /* resposta já descartada ou formato novo */
+    }
+  }
+
+  /** Link da página de voto (com o nick) que o jogo indicou; quem vota é você (o Vigia não clica em nada). */
+  urlParaVotar(): string | null {
+    if (!this.urlVoto) return null
+    if (this.voto) this.voto = { ...this.voto, abertoEm: Date.now() }
+    return this.urlVoto
   }
 
   private async salvarCliente(requestId: string, url: string) {
@@ -436,6 +486,7 @@ export class MonitorConta {
       ultimoFrameEm: this.ultimoFrameEm || undefined,
       framesRecebidos: this.frames,
       bytesRecebidos: this.bytes,
+      voto: this.voto,
       ...metricas(this.wc),
     }
   }

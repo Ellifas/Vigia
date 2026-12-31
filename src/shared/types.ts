@@ -119,6 +119,18 @@ export interface StatusConta {
   bytesRecebidos: number
   memoriaMB?: number
   cpu?: number
+  voto?: EstadoVoto
+}
+
+// Vote & Ganhe (IdleHub.io), lido da resposta que o próprio jogo pede ao entrar (/idlehub/me).
+export interface EstadoVoto {
+  ativo: boolean
+  disponivelEm: number // quando o próximo voto passa a valer (<= agora: já dá para votar)
+  votos?: number
+  faltamParaDiamante?: number
+  votosPorDiamante?: number
+  lidoEm: number
+  abertoEm?: number // quando você clicou em Votar no Vigia (o jogo só confirma no próximo recarregamento)
 }
 
 export type EstadoLive = 'carregando' | 'tocando' | 'pausada' | 'offline' | 'precisa-login' | 'erro'
@@ -739,6 +751,7 @@ export interface ApiVigia {
   salvarConfig(c: Config): Promise<Config>
   registrarWebview(tipo: 'conta' | 'live', id: string, webContentsId: number): Promise<void>
   recarregarConta(id: string): Promise<void>
+  votarConta(id: string): Promise<boolean>
   recarregarLive(id: string): Promise<void>
   capturarConta(id: string): Promise<string | null> // print JPEG (data URL) da aba da conta
   abrirLoginLive(p: Plataforma): Promise<void>

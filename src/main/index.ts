@@ -45,6 +45,7 @@ import { Reset, type PaginaReset } from './reset'
 import { estadoAtualizacao, iniciarAtualizador, instalarAgora, procurarAtualizacao } from './atualizador'
 import { definirContas, estadoPvp, registrarPvp, reprocessarSeNecessario, semearDoCatalogo } from './pvp'
 import { bloqueados, enxugarSessoesDasLives } from './enxuto'
+import { abrirJanelaVoto } from './janelaVoto'
 import { estatisticas, gravarJson, lerConfig, pastaDados, persistirEstatisticas, salvarConfig } from './store'
 
 // Pasta de dados alternativa (testes): VIGIA_DADOS=<pasta>.
@@ -362,6 +363,13 @@ function registrarIpc() {
     else lives.get(id)?.anexar(wc)
   })
   ipcMain.handle('conta:recarregar', (_e, id: string) => contas.get(id)?.recarregar(false))
+  ipcMain.handle('conta:votar', (_e, id: string) => {
+    const url = contas.get(id)?.urlParaVotar()
+    if (!url) return false
+    const nome = cfg.contas.find((c) => c.id === id)?.nome ?? id
+    abrirJanelaVoto({ contaId: id, nome, url, preparar: prepararLoginDoGoogle })
+    return true
+  })
   ipcMain.handle('conta:capturar', (_e, id: string) => contas.get(id)?.capturar() ?? null)
   ipcMain.handle('live:recarregar', (_e, id: string) => lives.get(id)?.recarregar())
   ipcMain.handle('live:chat', (_e, id: string) => abrirChatDaLive(id))
@@ -619,30 +627,37 @@ app.on('second-instance', () => {
 
 const UA_FIREFOX = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0'
 const ehGoogle = (url: string) => /^https:\/\/([a-z0-9-]+\.)*(google\.com|gstatic\.com|googleusercontent\.com)(\/|$)/i.test(url)
-function liberarLoginDoGoogle() {
-  const sessoes = ['persist:live-twitch', 'persist:live-kick'].map((p) => session.fromPartition(p))
-  for (const s of sessoes)
-    s.webRequest.onBeforeSendHeaders({ urls: ['https://*.google.com/*', 'https://*.gstatic.com/*', 'https://*.googleusercontent.com/*'] }, (d, cb) => {
+// Sessões onde o login do Google precisa passar (lives e os navegadores de voto de cada conta).
+const sessoesGoogle = new Set<Electron.Session>()
+let arqGoogleComoFirefox = ''
+function prepararLoginDoGoogle(s: Electron.Session) {
+  if (sessoesGoogle.has(s)) return
+  sessoesGoogle.add(s)
+  s.setUserAgent(userAgentDeChrome())
+  s.webRequest.onBeforeSendHeaders({ urls: ['https://*.google.com/*', 'https://*.gstatic.com/*', 'https://*.googleusercontent.com/*'] }, (d, cb) => {
       const h: Record<string, string> = { ...d.requestHeaders, 'User-Agent': UA_FIREFOX }
       for (const k of Object.keys(h)) if (/^sec-ch-ua/i.test(k)) delete h[k]
       cb({ requestHeaders: h })
     })
+  if (arqGoogleComoFirefox) s.registerPreloadScript({ type: 'frame', filePath: arqGoogleComoFirefox })
+}
+function liberarLoginDoGoogle() {
   app.on('web-contents-created', (_e, wc) => {
-    if (!sessoes.includes(wc.session)) return
+    if (!sessoesGoogle.has(wc.session)) return
     wc.on('did-start-navigation', (d: any) => {
       if (!d?.isMainFrame || d.isSameDocument) return
       const alvo = ehGoogle(d.url) ? UA_FIREFOX : userAgentDeChrome()
       if (wc.getUserAgent() !== alvo) wc.setUserAgent(alvo)
     })
   })
-  const arq = join(app.getPath('userData'), 'google-como-firefox.js')
+  arqGoogleComoFirefox = join(app.getPath('userData'), 'google-como-firefox.js')
   writeFileSync(
-    arq,
+    arqGoogleComoFirefox,
     `if (/(^|\\.)(google\\.com|gstatic\\.com)$/i.test(location.hostname)) {
   require('electron').webFrame.executeJavaScript("try { Object.defineProperty(Navigator.prototype, 'userAgentData', { get: () => undefined, configurable: true }) } catch (e) {}")
 }\n`,
   )
-  for (const s of sessoes) s.registerPreloadScript({ type: 'frame', filePath: arq })
+  for (const p of ['persist:live-twitch', 'persist:live-kick']) prepararLoginDoGoogle(session.fromPartition(p))
 }
 
 function userAgentDeChrome() {
@@ -796,6 +811,24 @@ async function capturasDeTeste(pasta: string) {
       await janela!.webContents.executeJavaScript(`[...document.querySelectorAll('h2')].find((h) => h.textContent.includes(${alvo}))?.scrollIntoView({ block: 'start' })`)
       await espera(500)
       writeFileSync(join(pasta, `rolar_${aba.slice(6).replace(/[^a-z0-9]+/gi, '_')}.png`), (await janela!.webContents.capturePage()).toPNG())
+      continue
+    }
+    if (aba.startsWith('voto=')) {
+      // Abre o navegador de voto da 1ª conta, tira print, fecha e confere se o processo dele saiu.
+      const c = cfg.contas[0]
+      const pids = () => new Set(app.getAppMetrics().map((x) => x.pid))
+      const antes = pids()
+      abrirJanelaVoto({ contaId: c.id, nome: c.nome, url: aba.slice(5), preparar: prepararLoginDoGoogle })
+      await espera(9000)
+      const w = BrowserWindow.getAllWindows().find((x) => x.webContents.session.storagePath?.includes('voto-'))
+      if (w) writeFileSync(join(pasta, 'voto.png'), (await w.webContents.capturePage()).toPNG())
+      const novos = [...pids()].filter((p) => !antes.has(p))
+      const particao = w?.webContents.session.storagePath ?? null
+      const titulo = w?.getTitle() ?? null
+      w?.close()
+      await espera(4000)
+      const depois = pids()
+      historico.push({ apos: 'voto', janela: !!w, titulo, particao, processosNovos: novos.length, sobraramDepoisDeFechar: novos.filter((p) => depois.has(p)).length })
       continue
     }
     if (aba.startsWith('esperar')) {
